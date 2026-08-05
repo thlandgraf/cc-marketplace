@@ -1,7 +1,7 @@
 ---
 name: Sync Specs from Session
 description: This skill should be used when the user asks to "sync specs", "update specs from work", "record what we did", "add to speclan", "document implemented features", or wants to capture session work as SPECLAN specifications. Analyzes conversation context to identify implemented features and syncs with speclan directory.
-version: 0.1.0
+version: 0.2.0
 ---
 
 # Sync Specs from Session
@@ -51,34 +51,51 @@ feature_candidate:
   type: "new" | "enhancement" | "bugfix"
   scope: "feature" | "requirement" | "both"
   _status_evidence:                  # INTERNAL USE ONLY - for status determination
+    code_exists: none | partial | complete
     has_tests: true | false
     tests_pass: true | false | unknown
-    is_partial: true | false
+    human_verified: true | false | unknown
 ```
 
 **Note:** `_code_paths` and `_status_evidence` are used internally. They are NEVER written to spec files.
 
 ### 1.2a Determine Status for Each Feature
 
-Sync-from-session runs after the user has already been coding ("vibe coding"), so the code already exists. The spec status must reflect where the implementation actually is — never `draft` or `approved` (those are pre-implementation states).
+A session is usually work in progress: some things were only discussed, some were half-built, some are finished but nobody has actually confirmed they work. The status you write must describe *that reality*, so a reader can tell at a glance what still needs doing. Don't reach for a single status for the whole sync — decide per entity, from evidence.
 
-**Determine status from evidence:**
+**The three statuses this sync produces:**
 
-| Tests exist? | Tests pass? | Code complete? | Status |
-|---|---|---|---|
-| Yes | Yes | Yes | `under-test` |
-| Yes | Some fail | Yes | `in-development` |
-| Yes | Unknown (not run) | Yes | `in-development` |
-| No | N/A | Yes | `in-development` |
-| N/A | N/A | Partial | `in-development` |
+| Status | Means | Use when |
+|---|---|---|
+| `draft` | Nothing was implemented — only the specification exists | The capability was designed, discussed, or planned in the session, but no code was written for it |
+| `in-development` | Partly implemented, not finished | Some of the described behavior works; parts are missing, stubbed, or marked TODO |
+| `under-test` | Fully implemented; verification may still be outstanding | Every described behavior is built, but it has not been confirmed working by a human |
+
+`review`, `approved`, `released`, and `deprecated` are not outcomes of a sync — they represent human judgments (a spec was reviewed, a release shipped) that this skill has no evidence for.
 
 **How to gather evidence:**
-1. Search for test files matching the implementation (`*.test.*`, `*.spec.*` in the same area)
-2. Check the session history — did tests run? Did they pass?
-3. Check for TODO/FIXME markers or incomplete implementations in the code
-4. If uncertain, default to `in-development` — it's the safest post-implementation status
+1. Look at what the session actually changed — was code written for this capability at all, or was it only talked about?
+2. Check for gaps in the implementation: TODO/FIXME markers, stubs, unhandled branches, functions that were planned but never written
+3. Search for test files covering the implementation (`*.test.*`, `*.spec.*` in the same area) and check the session history — did tests run, and did they pass?
+4. When torn between two statuses, pick the *less* complete one. Under-claiming costs a second look; over-claiming means finished-looking work silently ships unbuilt.
+
+Note the consequence of this choice: `draft` stays editable, while `in-development` and `under-test` lock the entity so later corrections need a Change Request. That is another reason not to inflate status.
 
 The determined status applies to new features, new requirements, and new change requests created by this sync.
+
+### 1.2b Set Acceptance Criteria Checkbox States
+
+Status alone is coarse — it says "partly done" without saying *which parts*. The acceptance criteria carry that detail, so set each checkbox from the same evidence rather than leaving them all open:
+
+| State | Meaning here |
+|---|---|
+| `[ ]` | Open — no implementation covers this criterion yet |
+| `[~]` | In progress — code implements this, but nobody has verified it holds |
+| `[x]` | Done — verified, by a human or by a test that was run and passed |
+
+Reserve `[x]` for criteria you actually saw confirmed in the session. Implemented-but-unverified is the common case in a sync and belongs in `[~]`: it signals "this should work, go check it" instead of falsely claiming it's been accepted.
+
+This follows from the status: a `draft` entity has all criteria `[ ]`; an `in-development` entity has a mix of `[~]` and `[ ]`; an `under-test` entity has every criterion at `[~]` or `[x]` (nothing open, since all described behavior is built). If you find yourself writing an open criterion under `under-test`, the status is wrong — drop it to `in-development`.
 
 ### 1.3 Categorize Changes
 
@@ -191,6 +208,9 @@ Based on our session, I identified the following potential spec updates:
 
 ### New Features to Create
 1. **User Authentication** - Secure login with automatic session refresh
+   - Proposed status: `under-test` (built this session, not yet verified)
+2. **Password Reset** - Self-service recovery for forgotten passwords
+   - Proposed status: `draft` (discussed only, nothing built)
 
 ### Existing Features to Update
 1. **F-1142 Pet Management** - Add bulk import capability for pet records
@@ -205,6 +225,8 @@ Based on our session, I identified the following potential spec updates:
 ```
 
 **IMPORTANT:** Keep descriptions implementation-agnostic (see `references/implementation-agnostic-guidelines.md`).
+
+Show the proposed status for every item. The user knows things you can't infer from the transcript — that a feature was hand-tested, or that a "finished" module is still missing a case — and surfacing your reasoning lets them correct it before the status locks the entity.
 
 ### 4.2 Ask for User Selection
 
@@ -264,7 +286,7 @@ For each new feature:
    id: F-####
    type: feature
    title: <Title>
-   status: <determined in Step 1.2a — in-development or under-test>
+   status: <determined in Step 1.2a — draft, in-development, or under-test>
    owner: <from session or "Developer">
    created: "<ISO-8601>"
    updated: "<ISO-8601>"
@@ -290,8 +312,9 @@ For features with editable status (draft, review, approved):
 2. **Update relevant sections:**
    - Add new scope items (user-facing capabilities only)
    - Update description if needed (keep implementation-agnostic)
-3. **Update `updated` timestamp**
-4. **Write file back**
+3. **Advance status and criteria to match the evidence** — a `draft` spec whose behavior the session actually built is no longer a draft. Re-run the Step 1.2a judgment against the spec as it now reads, and move any acceptance criteria the session implemented from `[ ]` to `[~]` (or `[x]` if verified). Leave the status alone when the session only reworded or extended the spec without building anything.
+4. **Update `updated` timestamp**
+5. **Write file back**
 
 **Remember:** Never add implementation details, architecture decisions, code references, or technical approaches to existing specs.
 
@@ -310,7 +333,7 @@ For locked entities (features or requirements in-development, under-test, releas
    id: CR-####
    type: changeRequest
    title: <Change title>
-   status: <determined in Step 1.2a — in-development or under-test>
+   status: <determined in Step 1.2a — draft, in-development, or under-test>
    owner: Developer
    created: "<ISO-8601>"
    updated: "<ISO-8601>"
@@ -346,6 +369,13 @@ For requirements under existing features:
 3. **Write requirement file:**
    ```
    speclan/features/F-####-parent/requirements/R-####-slug/R-####-slug.md
+   ```
+   Give it a status from Step 1.2a, and write its Acceptance Criteria checkboxes at the states determined in Step 1.2b — `[~]` for criteria the code covers but nobody has confirmed, `[ ]` for ones nothing implements yet:
+   ```markdown
+   ## Acceptance Criteria
+
+   - [~] Given a file is uploaded, when the format is invalid, then the upload is rejected with an explanation
+   - [ ] Given a file exceeds the size limit, when it is uploaded, then the user is told before processing starts
    ```
 4. **Update parent feature's `updated` timestamp**
 
