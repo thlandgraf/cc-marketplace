@@ -3,7 +3,7 @@ import { createRequire as __createRequire } from "module"; const require = __cre
 
 // apps/speclan-cli/src/generate-id/index.ts
 import { existsSync } from "node:fs";
-import { readdir } from "node:fs/promises";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { resolve, join, dirname } from "node:path";
 
 // libs/util/dist/lib/id.js
@@ -171,12 +171,6 @@ function output(result) {
 }
 
 // apps/speclan-cli/src/generate-id/index.ts
-// Archived change requests live in `change-requests/_archived/` and keep their
-// IDs forever — that folder is the immutable CR audit trail, so a merged CR is
-// moved there rather than deleted. Its IDs must stay reserved: minting a new
-// CR-#### that already exists in the archive silently forks the history of a
-// spec, and nothing downstream would flag it.
-var ARCHIVED_DIR = "_archived";
 var SUPPORTED_TYPES = {
   goal: "Goal (G-###)",
   feature: "Feature (F-####)",
@@ -241,89 +235,225 @@ async function safeReaddir(dir) {
     return [];
   }
 }
+// A directory entry may be a symlink to a directory - spec trees are commonly
+// assembled from submodules that way - and entry.isDirectory() is false for
+// those, so follow the link before deciding.
+async function isDirEntry(entry, fullPath) {
+  if (entry.isDirectory())
+    return true;
+  if (!entry.isSymbolicLink())
+    return false;
+  try {
+    return (await stat(fullPath)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+// Subdirectories the scanners walk explicitly; never treated as a grouping
+// container (see isContainerDir).
+var STRUCTURAL_DIRS = /* @__PURE__ */ new Set(["requirements", "change-requests"]);
+var MAX_SCAN_DEPTH = 16;
+// Anything that is a directory but is not itself a named entity and is not a
+// structural directory is a grouping container - `_archived` is the common
+// case - and the entities inside it are still real, still hold IDs, and must
+// be scanned. Skipping them hands out IDs that are already in use.
+function isContainerDir(name, pattern) {
+  return !STRUCTURAL_DIRS.has(name) && !pattern.test(name);
+}
 async function scanSpecDirectory(speclanRoot) {
   const entities = [];
-  for (const entry of await safeReaddir(join(speclanRoot, "goals"))) {
-    const match = entry.name.match(/^(G-\d{3})-/);
-    if (match) {
-      const goalDir = join(speclanRoot, "goals", entry.name);
-      entities.push({
-        id: match[1],
-        type: "goal",
-        absolutePath: entry.isDirectory() ? join(goalDir, `${entry.name}.md`) : goalDir
-      });
+  async function scanGoalDir(dir, depth) {
+    for (const entry of await safeReaddir(dir)) {
+      const goalPath = join(dir, entry.name);
+      const isDir = await isDirEntry(entry, goalPath);
+      const match = entry.name.match(/^(G-\d{3})-/);
+      if (match) {
+        entities.push({
+          id: match[1],
+          type: "goal",
+          absolutePath: isDir ? join(goalPath, `${entry.name}.md`) : goalPath
+        });
+        if (isDir)
+          await scanCRDir(goalPath);
+        continue;
+      }
+      if (isDir && depth < MAX_SCAN_DEPTH && isContainerDir(entry.name, /^G-\d{3}-/))
+        await scanGoalDir(goalPath, depth + 1);
     }
   }
-  async function scanFeatureDir(dir) {
+  async function scanFeatureDir(dir, depth = 0) {
     for (const entry of await safeReaddir(dir)) {
-      if (!entry.isDirectory())
+      const featureDir = join(dir, entry.name);
+      if (!await isDirEntry(entry, featureDir))
         continue;
       const match = entry.name.match(/^(F-\d{4})-/);
-      if (!match)
+      if (!match) {
+        if (depth < MAX_SCAN_DEPTH && isContainerDir(entry.name, /^F-\d{4}-/))
+          await scanFeatureDir(featureDir, depth + 1);
         continue;
-      const featureDir = join(dir, entry.name);
+      }
       entities.push({
         id: match[1],
         type: "feature",
         absolutePath: join(featureDir, `${entry.name}.md`)
       });
-      await scanFeatureDir(featureDir);
-      for (const reqEntry of await safeReaddir(join(featureDir, "requirements"))) {
-        if (!reqEntry.isDirectory())
-          continue;
-        const reqMatch = reqEntry.name.match(/^(R-\d{4})-/);
-        if (reqMatch) {
-          entities.push({
-            id: reqMatch[1],
-            type: "requirement",
-            absolutePath: join(featureDir, "requirements", reqEntry.name, `${reqEntry.name}.md`)
-          });
-          await scanCRDir(join(featureDir, "requirements", reqEntry.name));
-        }
-      }
+      await scanFeatureDir(featureDir, depth);
+      await scanRequirementDir(join(featureDir, "requirements"), 0);
       await scanCRDir(featureDir);
     }
   }
-  async function scanCRDir(parentDir) {
-    const crRoot = join(parentDir, "change-requests");
-    // Scan the live folder and the archive side by side: both hold real,
-    // already-allocated CR IDs, and only the live one is visible in the tree.
-    for (const dir of [crRoot, join(crRoot, ARCHIVED_DIR)]) {
-      for (const entry of await safeReaddir(dir)) {
-        const match = entry.name.match(/^(CR-\d{4})-/);
-        if (match) {
-          const crPath = join(dir, entry.name);
-          entities.push({
-            id: match[1],
-            type: "changeRequest",
-            absolutePath: entry.isDirectory() ? join(crPath, `${entry.name}.md`) : crPath
-          });
-        }
+  async function scanRequirementDir(dir, depth) {
+    for (const reqEntry of await safeReaddir(dir)) {
+      const reqDir = join(dir, reqEntry.name);
+      if (!await isDirEntry(reqEntry, reqDir))
+        continue;
+      const reqMatch = reqEntry.name.match(/^(R-\d{4})-/);
+      if (!reqMatch) {
+        if (depth < MAX_SCAN_DEPTH && isContainerDir(reqEntry.name, /^R-\d{4}-/))
+          await scanRequirementDir(reqDir, depth + 1);
+        continue;
       }
+      entities.push({
+        id: reqMatch[1],
+        type: "requirement",
+        absolutePath: join(reqDir, `${reqEntry.name}.md`)
+      });
+      await scanCRDir(reqDir);
     }
   }
+  async function scanCRDir(parentDir) {
+    await collectCRs(join(parentDir, "change-requests"), 0);
+  }
+  async function collectCRs(dir, depth) {
+    for (const entry of await safeReaddir(dir)) {
+      const crPath = join(dir, entry.name);
+      const isDir = await isDirEntry(entry, crPath);
+      const match = entry.name.match(/^(CR-\d{4})-/);
+      if (match) {
+        entities.push({
+          id: match[1],
+          type: "changeRequest",
+          absolutePath: isDir ? join(crPath, `${entry.name}.md`) : crPath
+        });
+        continue;
+      }
+      if (isDir && depth < MAX_SCAN_DEPTH && isContainerDir(entry.name, /^CR-\d{4}-/))
+        await collectCRs(crPath, depth + 1);
+    }
+  }
+  await scanGoalDir(join(speclanRoot, "goals"), 0);
   await scanFeatureDir(join(speclanRoot, "features"));
   return entities;
 }
-function generateId(entityType, entities, context) {
+// Independent, structure-agnostic sweep of every ID in use anywhere under the
+// speclan root, including hidden directories and any layout the structural
+// scan above does not model. The structural scan answers "where does this
+// entity live"; this answers the only question collision checking asks:
+// "is this ID taken". IDs are read from frontmatter, so a file that is
+// misnamed or parked in an unexpected directory still reserves its ID.
+// Frontmatter values turn up quoted ("CR-0036"), single-quoted, padded, or
+// with a trailing comment. An ID that one of these spellings hides is an ID
+// the generator will hand out twice, so accept them all.
+var ID_PREFIX_TYPE = [
+  ["CR-", "changeRequest", /^id:\s*["']?(CR-\d{4})["']?\s*(?:#.*)?$/m],
+  ["G-", "goal", /^id:\s*["']?(G-\d{3})["']?\s*(?:#.*)?$/m],
+  ["F-", "feature", /^id:\s*["']?(F-\d{4})["']?\s*(?:#.*)?$/m],
+  ["R-", "requirement", /^id:\s*["']?(R-\d{4})["']?\s*(?:#.*)?$/m]
+];
+var NAME_ID_PATTERN = /^(G-\d{3}|F-\d{4}|R-\d{4}|CR-\d{4})(?:-|\.md$)/;
+function idTypeOf(id) {
+  for (const [prefix, type] of ID_PREFIX_TYPE) {
+    if (id.startsWith(prefix))
+      return type;
+  }
+  return void 0;
+}
+function addId(map, id) {
+  const type = idTypeOf(id);
+  if (!type)
+    return;
+  let set = map.get(type);
+  if (!set) {
+    set = /* @__PURE__ */ new Set();
+    map.set(type, set);
+  }
+  set.add(id);
+}
+async function collectAllIds(speclanRoot) {
+  const found = /* @__PURE__ */ new Map();
+  const visited = /* @__PURE__ */ new Set();
+  async function walk(dir, depth) {
+    if (depth > MAX_SCAN_DEPTH)
+      return;
+    let realDir;
+    try {
+      realDir = await realpath(dir);
+    } catch {
+      return;
+    }
+    if (visited.has(realDir))
+      return;
+    visited.add(realDir);
+    for (const entry of await safeReaddir(dir)) {
+      const full = join(dir, entry.name);
+      if (await isDirEntry(entry, full)) {
+        if (entry.name === ".git" || entry.name === "node_modules")
+          continue;
+        const nameMatch = entry.name.match(NAME_ID_PATTERN);
+        if (nameMatch)
+          addId(found, nameMatch[1]);
+        await walk(full, depth + 1);
+        continue;
+      }
+      if (!entry.name.endsWith(".md"))
+        continue;
+      const nameMatch = entry.name.match(NAME_ID_PATTERN);
+      if (nameMatch)
+        addId(found, nameMatch[1]);
+      let text;
+      try {
+        text = await readFile(full, "utf8");
+      } catch {
+        continue;
+      }
+      const head = text.slice(0, 2048);
+      for (const [, , pattern] of ID_PREFIX_TYPE) {
+        const fmMatch = head.match(pattern);
+        if (fmMatch)
+          addId(found, fmMatch[1]);
+      }
+    }
+  }
+  await walk(speclanRoot, 0);
+  return found;
+}
+// The collision set is the union of the entities the structural scan placed
+// and every ID the tree sweep found, so an entity the structural scan cannot
+// place (archived, hidden, oddly named) still blocks its ID.
+function collectExistingIds(entities, entityType, reservedIds) {
+  const existing = new Set(reservedIds ?? []);
+  for (const entity of entities) {
+    if (entity.type === entityType)
+      existing.add(entity.id);
+  }
+  return existing;
+}
+function generateId(entityType, entities, context, reservedIds) {
+  const existing = collectExistingIds(entities, entityType, reservedIds);
   switch (entityType) {
     case "goal": {
-      const existing = new Set(entities.filter((e) => e.type === "goal").map((e) => e.id));
       const result = generateGoalId(existing, context);
       return result.ok ? result.value : void 0;
     }
     case "feature": {
-      const existing = new Set(entities.filter((e) => e.type === "feature").map((e) => e.id));
       const result = generateFeatureId(existing, context);
       return result.ok ? result.value : void 0;
     }
     case "requirement": {
-      const existing = new Set(entities.filter((e) => e.type === "requirement").map((e) => e.id));
       const result = generateRequirementId(existing, context);
       return result.ok ? result.value : void 0;
     }
     case "changeRequest": {
-      const existing = new Set(entities.filter((e) => e.type === "changeRequest").map((e) => e.id));
       const result = generateRandomChangeRequestId(existing, context);
       return result.ok ? result.value : void 0;
     }
@@ -350,18 +480,28 @@ var TYPE_PREFIX = {
   changeRequest: "CR-"
 };
 // A sibling is on disk either as a directory (`R-0015-i18n/`) or as a flat file
-// (`CR-0072-add-role.md`) — CRs in particular are usually files — so identity
+// (`CR-0072-add-role.md`) - CRs in particular are usually files - so identity
 // comes from the name pattern, not from the entry kind. `excludeId` drops the
 // parent's own `F-XXXX-name.md`, which sits alongside its child features and
 // would otherwise be read as the highest sibling and drag the anchor to the
 // parent's own number.
-async function scanSiblingIds(directory, pattern, excludeId) {
+async function scanSiblingIds(directory, pattern, excludeId, depth = 0) {
   const ids = [];
   for (const entry of await safeReaddir(directory)) {
+    const full = join(directory, entry.name);
     const match = entry.name.match(pattern);
-    if (match && match[1] !== excludeId) {
-      ids.push(match[1]);
+    if (match) {
+      if (match[1] !== excludeId)
+        ids.push(match[1]);
+      continue;
     }
+    if (!await isDirEntry(entry, full))
+      continue;
+    // Archived siblings are still siblings: without them the end-biased anchor
+    // drops to the bottom of the ID range, which is exactly where archived IDs
+    // are densest.
+    if (depth < MAX_SCAN_DEPTH && isContainerDir(entry.name, pattern))
+      ids.push(...await scanSiblingIds(full, pattern, excludeId, depth + 1));
   }
   return ids;
 }
@@ -430,6 +570,8 @@ async function main() {
   }
   const parentId = getFlag(args, "--parent");
   const entities = await scanSpecDirectory(speclanRoot);
+  const idsInUse = await collectAllIds(speclanRoot);
+  const reservedIds = idsInUse.get(entityType);
   let context;
   if (parentId) {
     const config = PARENT_CONFIG[entityType];
@@ -461,14 +603,9 @@ async function main() {
     }
     const parentDir = dirname(parentEntity.absolutePath);
     const siblingDir = config.siblingSubdir ? join(parentDir, config.siblingSubdir) : parentDir;
+    // scanSiblingIds descends into grouping containers such as `_archived/`, so
+    // archived siblings already anchor the end-biased ordering.
     const siblingIds = await scanSiblingIds(siblingDir, config.siblingPattern, parentId);
-    if (entityType === "changeRequest") {
-      // An archived CR still occupies its slot in the ordering, so the
-      // end-biased anchor has to sit above the archive as well.
-      siblingIds.push(
-        ...await scanSiblingIds(join(siblingDir, ARCHIVED_DIR), config.siblingPattern, parentId)
-      );
-    }
     const prefix = TYPE_PREFIX[entityType];
     context = prefix ? buildGenerationContext(siblingIds, prefix) : void 0;
   } else {
@@ -484,7 +621,7 @@ async function main() {
     const MAX_RETRIES = 10;
     let id;
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
-      const result = generateId(entityType, entities, context);
+      const result = generateId(entityType, entities, context, reservedIds);
       if (!result) {
         output(
           fail("ID_GENERATION_FAILED", `Failed to generate ${entityType} ID (ID space may be exhausted)`, {
@@ -523,6 +660,26 @@ async function main() {
           context.lastSiblingId = num;
         }
       }
+    }
+  }
+  // Minting an ID that is already in use is the one failure this tool exists to
+  // prevent, and it is silent: the file writes fine and the duplicate only
+  // surfaces later. Re-sweep the tree and refuse to hand back a taken ID.
+  const verifySweep = await collectAllIds(speclanRoot);
+  const taken = verifySweep.get(entityType);
+  if (taken) {
+    const collisions = ids.filter((id) => taken.has(id));
+    if (collisions.length > 0) {
+      output(
+        fail("ID_COLLISION_DETECTED", `Generated ${entityType} ID(s) already in use: ${collisions.join(", ")}`, {
+          type: entityType,
+          collisions,
+          generated: ids,
+          speclanRoot,
+          hint: "The ID scan missed these IDs on disk. Re-run to get fresh IDs and report the tree layout that hid them."
+        })
+      );
+      return;
     }
   }
   if (args.includes("--raw")) {

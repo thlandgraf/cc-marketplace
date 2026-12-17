@@ -10,7 +10,9 @@ Generate unique, collision-free IDs for SPECLAN entities with parent-aware end-b
 
 ## Why Use This Skill
 
-- **Collision-free:** Scans the whole speclan directory — including archived change requests — and retries on collision
+- **Collision-free:** Scans existing speclan directory and retries on collision
+- **Archive-aware:** Counts IDs inside grouping directories such as `change-requests/_archived/` as in use. Archived entities keep their IDs, so handing them out again produces duplicates. Archived siblings also anchor `--parent` ordering, so a parent whose only siblings are archived does not restart numbering at the bottom of the range
+- **Verified before returning:** After minting, the tree is swept again (frontmatter IDs included, hidden and non-conforming directories included) and a taken ID is reported as `ID_COLLISION_DETECTED` instead of being returned
 - **Entity-aware:** Correct format for each entity type (goals: 3-digit, others: 4-digit)
 - **Parent-aware:** `--parent` flag generates IDs biased after existing siblings, preserving natural ordering
 - **Batch generation:** Generate multiple IDs in a single call with internal deduplication
@@ -111,7 +113,7 @@ node "$SCRIPT" --type feature --count 3 --speclan-root "$SPECLAN_DIR" --raw
 When `--parent` is specified, the generator:
 
 1. Finds the parent entity on disk by scanning the speclan directory
-2. Reads existing sibling entities in the parent's directory — files and folders alike, plus `change-requests/_archived/` when generating a CR, since an archived sibling still occupies its slot in the ordering
+2. Reads existing sibling entities in the parent's directory — files and folders alike, descending into grouping folders such as `_archived/`, since an archived sibling still occupies its slot in the ordering
 3. Finds the highest sibling ID numerically
 4. Generates a new ID an **arbitrary gap above** that highest sibling — a random gap in the range of 50 (uniform 5–95, e.g. `R-0013` → somewhere in `R-0018`…`R-0108`). The gap guarantees IDs are never near-consecutive and leaves free slots between entries for later mid-priority inserts
 5. If the candidate slot is taken, chains another random gap on top of it; batch generation (`--count`) chains the same way, so every ID in a batch keeps an arbitrary gap to the previous one. Once the end-biased walk would run past the end of the range (`G-999` / `F-9999` / …), it falls back to a **completely random, collision-checked ID** drawn from anywhere in the allowed range
@@ -138,3 +140,7 @@ When `--parent` is specified, the generator:
 - `PARENT_NOT_FOUND` — `--parent` ID not found on disk
 - `INVALID_PARENT` — Parent type not valid for the requested entity type
 - `ID_GENERATION_FAILED` — ID space exhausted or collision loop
+- `ID_COLLISION_DETECTED` — A generated ID turned out to be in use after all. The generator
+  re-sweeps the tree after minting and refuses to return a taken ID rather than letting a
+  duplicate land in a spec file. Re-run to get fresh IDs, and report the tree layout that hid
+  the ID from the scan.

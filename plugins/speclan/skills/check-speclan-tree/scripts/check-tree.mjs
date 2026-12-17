@@ -108,16 +108,12 @@ const PREFIX_TYPE = { G: "goal", F: "feature", R: "requirement", CR: "changeRequ
 
 const CR_CHANGE_TYPES = ["enhancement", "bugfix", "breaking", "deprecation", "documentation"];
 
-// The change-request archive. Merging a CR *moves* it here rather than deleting
-// it, so the folder is immutable history: its files are deliberately not linted
-// (they were written under whatever rules applied at the time, and rewriting
-// history to satisfy today's rules would be wrong). Their IDs are still taken
-// though, so they are collected separately for the uniqueness check — see
-// collectArchivedCrIds.
-const ARCHIVED_DIR = "_archived";
-
-// Directories that never contain entities to lint — skip wholesale.
-const SKIP_DIRS = new Set(["artifacts", "templates", ARCHIVED_DIR, ".local", "node_modules", ".git"]);
+// Directories not linted: their contents are not checked for structure, naming,
+// frontmatter or references. Archived entities are still scanned for their IDs
+// (see collectArchived) — an archived entity keeps its ID, so it must still
+// count for uniqueness, or a duplicate passes this check green.
+const SKIP_DIRS = new Set(["artifacts", "templates", "_archived", ".local", "node_modules", ".git"]);
+const ARCHIVE_DIRS = new Set(["_archived"]);
 
 // Maximum length of the `-slug` that follows an entity ID in a filename or
 // directory name. Windows still refuses paths over 260 characters; features
@@ -325,6 +321,10 @@ function collect(dir, acc) {
     const { dir: isD, file: isF } = entryKind(dir, ent);
     const full = join(dir, ent.name);
     if (isD) {
+      if (ARCHIVE_DIRS.has(ent.name)) {
+        collectArchived(full, acc);
+        continue;
+      }
       if (SKIP_DIRS.has(ent.name) || ent.name.startsWith(".")) continue;
       acc.dirs.push(full);
       collect(full, acc);
@@ -334,35 +334,36 @@ function collect(dir, acc) {
   }
 }
 
-// Collect CR IDs out of every `change-requests/_archived/` folder in the tree.
-//
-// `collect` skips the archive so its contents are never linted; this walks the
-// same tree independently and takes nothing but the ID from each name. Archived
-// CRs exist as flat `.md` files or as folders, so both entry kinds count.
-//
-// Returns a Map of idName -> [rootRel paths].
-function collectArchivedCrIds(dir, root, acc = new Map()) {
+// Inside an archive: collect entity IDs only. These paths are never linted —
+// an archived file is not held to slug, status or reference rules — but the ID
+// it holds is still taken, and SPEC010 has to see it.
+function collectArchived(dir, acc) {
   for (const ent of safeReaddir(dir)) {
     const { dir: isD, file: isF } = entryKind(dir, ent);
     const full = join(dir, ent.name);
-    if (isD && ent.name === ARCHIVED_DIR && basename(dir) === "change-requests") {
-      for (const a of safeReaddir(full)) {
-        const kind = entryKind(full, a);
-        const base = kind.file ? basename(a.name, ".md") : a.name;
-        if (kind.file && !a.name.endsWith(".md")) continue;
-        const c = classify(base);
-        if (!c || c.type !== "changeRequest") continue;
-        if (!acc.has(c.id)) acc.set(c.id, []);
-        acc.get(c.id).push(relative(root, join(full, a.name)));
-      }
-      continue;
-    }
-    // Keep walking ordinary directories, but stay out of the noise dirs.
-    if (isD && !SKIP_DIRS.has(ent.name) && !ent.name.startsWith(".")) {
-      collectArchivedCrIds(full, root, acc);
+    if (isD) {
+      if (ent.name === "node_modules" || ent.name === ".git") continue;
+      // Every entity-named directory counts, change requests included: a CR is
+      // usually a flat file but is a directory whenever it has attachments of
+      // its own, and that shape holds an ID exactly like any other.
+      //
+      // Do not reintroduce the live resolver's `c.type !== "changeRequest"`
+      // filter here. There it is harmless — a CR directory still registers via
+      // the entity .md inside it — but this function has no second path: the
+      // ID is recorded once, wherever it is found first. Pairing that filter
+      // with a "skip a file that repeats its own directory's name" guard
+      // (which this branch deliberately does not have; archivedById dedupes by
+      // ID instead) makes an archived CR directory invisible to SPEC010, and a
+      // live duplicate of it then passes the check green. Both filters look
+      // correct alone; their intersection drops the entity entirely.
+      const c = classify(ent.name);
+      if (c) acc.archived.push({ idName: c.id, path: full });
+      collectArchived(full, acc);
+    } else if (isF && ent.name.endsWith(".md")) {
+      const c = classify(basename(ent.name, ".md"));
+      if (c) acc.archived.push({ idName: c.id, path: full });
     }
   }
-  return acc;
 }
 
 // ---------------------------------------------------------------------------
@@ -385,8 +386,14 @@ function run(root) {
     });
   };
 
-  const acc = { dirs: [], files: [] };
+  const acc = { dirs: [], files: [], archived: [] };
   collect(root, acc);
+  // Deduplicate: the same ID may appear as an archived directory and again as a
+  // file inside it under a different name.
+  const archivedById = new Map();
+  for (const a of acc.archived) {
+    if (!archivedById.has(a.idName)) archivedById.set(a.idName, a);
+  }
 
   // --- Resolve entities ---------------------------------------------------
   // Directory-based entities: dirs named like an entity, anywhere in the tree.
@@ -485,14 +492,21 @@ function run(root) {
   }
 
   // --- ID uniqueness (SPEC010) -------------------------------------------
+  // Archived entities take part: they hold real IDs, and a live entity that
+  // reuses one is a duplicate even though the archived file itself is unlinted.
   const byId = new Map(); // idName -> [entities]
   for (const e of entities) {
     if (!byId.has(e.idName)) byId.set(e.idName, []);
     byId.get(e.idName).push(e);
   }
+  for (const [id, a] of archivedById) {
+    if (!byId.has(id)) continue; // archived-only ID: taken, but not a duplicate
+    byId.get(id).push({ idName: id, file: a.path, dir: a.path, rootRel: `${relative(root, a.path)} (archived)`, archived: true });
+  }
   for (const [id, list] of byId) {
     if (list.length > 1) {
       for (const e of list) {
+        if (e.archived) continue; // never report an issue against an unlinted path
         add(
           "SPEC010",
           e.file || e.dir,
@@ -500,25 +514,6 @@ function run(root) {
           `IDs must be unique across the whole tree — regenerate one with the speclan-id-generator skill`
         );
       }
-    }
-  }
-
-  // A merged CR keeps its ID forever, so a live entity that reuses one collides
-  // with history: two files share a CR number and the audit trail silently
-  // forks. Only live-vs-archived is reported — the archive itself is immutable,
-  // so flagging an archive-only clash would be noise nobody can act on. The
-  // live side is always the one to regenerate.
-  const archivedCrIds = collectArchivedCrIds(root, root);
-  for (const [id, paths] of archivedCrIds) {
-    const live = byId.get(id);
-    if (!live) continue;
-    for (const e of live) {
-      add(
-        "SPEC010",
-        e.file || e.dir,
-        `ID ${id} is already used by an archived change request: ${paths.join(", ")}`,
-        `archived change requests are immutable history and keep their IDs — regenerate this entity's ID with the speclan-id-generator skill`
-      );
     }
   }
 
@@ -782,7 +777,7 @@ function run(root) {
     }
   }
 
-  return { issues, filesChecked, entityCount: entities.length };
+  return { issues, filesChecked, entityCount: entities.length, archivedIdsScanned: archivedById.size };
 }
 
 // Canonical ISO form of a non-ISO date, using ONLY string manipulation — never
@@ -897,6 +892,9 @@ function shortenSlug(slug, max = MAX_SLUG_LEN) {
 // ---------------------------------------------------------------------------
 function reportText(result, strict) {
   const { issues, filesChecked } = result;
+  const archivedNote = result.archivedIdsScanned
+    ? `, plus ${result.archivedIdsScanned} archived ID${result.archivedIdsScanned === 1 ? "" : "s"} reserved`
+    : "";
   const remaining = issues.filter((i) => !i.fixed);
   const errors = remaining.filter((i) => i.severity === "error").length;
   const warnings = remaining.filter((i) => i.severity === "warn").length;
@@ -904,7 +902,7 @@ function reportText(result, strict) {
 
   const out = [];
   if (issues.length === 0) {
-    out.push(`✓ No issues found — checked ${filesChecked} entit${filesChecked === 1 ? "y" : "ies"}.`);
+    out.push(`✓ No issues found — checked ${filesChecked} entit${filesChecked === 1 ? "y" : "ies"}${archivedNote}.`);
     emit(out.join("\n") + "\n");
     return { errors, warnings };
   }
@@ -931,14 +929,14 @@ function reportText(result, strict) {
   const verdict = errors > 0 || (strict && warnings > 0) ? "FAIL" : "PASS";
   const prefix = fixedCount ? `Fixed ${fixedCount} issue${fixedCount === 1 ? "" : "s"}. ` : "";
   out.push(
-    `${prefix}Summary: ${errors} error${errors === 1 ? "" : "s"}, ${warnings} warning${warnings === 1 ? "" : "s"}${fixedCount ? " remaining" : ""} across ${byFile.size} file${byFile.size === 1 ? "" : "s"} (${filesChecked} checked)  →  ${verdict}`
+    `${prefix}Summary: ${errors} error${errors === 1 ? "" : "s"}, ${warnings} warning${warnings === 1 ? "" : "s"}${fixedCount ? " remaining" : ""} across ${byFile.size} file${byFile.size === 1 ? "" : "s"} (${filesChecked} checked${archivedNote})  →  ${verdict}`
   );
   emit(out.join("\n") + "\n");
   return { errors, warnings };
 }
 
 function reportJson(result, strict) {
-  const { issues, filesChecked, entityCount } = result;
+  const { issues, filesChecked, entityCount, archivedIdsScanned } = result;
   const errors = issues.filter((i) => !i.fixed && i.severity === "error").length;
   const warnings = issues.filter((i) => !i.fixed && i.severity === "warn").length;
   const fixed = issues.filter((i) => i.fixed).length;
@@ -946,7 +944,7 @@ function reportJson(result, strict) {
   // Drop the internal `fix` descriptor from the emitted issues.
   const clean = issues.map(({ fix, ...rest }) => rest);
   emit(
-    JSON.stringify({ ok, summary: { errors, warnings, fixed, filesChecked, entityCount }, issues: clean }, null, 2) + "\n"
+    JSON.stringify({ ok, summary: { errors, warnings, fixed, filesChecked, entityCount, archivedIdsScanned }, issues: clean }, null, 2) + "\n"
   );
   return { errors, warnings };
 }
@@ -968,7 +966,10 @@ function main() {
     : reportText(result, opts.strict);
 
   const fail = errors > 0 || (opts.strict && warnings > 0);
-  process.exit(fail ? 1 : 0);
+  // Set the code rather than calling process.exit(). The report already goes
+  // out through emit() (synchronous), so this is belt and braces: anything
+  // still queued on an async stream gets flushed before the process ends.
+  process.exitCode = fail ? 1 : 0;
 }
 
 main();
