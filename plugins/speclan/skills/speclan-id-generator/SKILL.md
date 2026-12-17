@@ -11,6 +11,8 @@ Generate unique, collision-free IDs for SPECLAN entities with parent-aware end-b
 ## Why Use This Skill
 
 - **Collision-free:** Scans existing speclan directory and retries on collision
+- **Archive-aware:** Counts IDs inside grouping directories such as `change-requests/_archived/` as in use. Archived entities keep their IDs, so handing them out again produces duplicates. Archived siblings also anchor `--parent` ordering, so a parent whose only siblings are archived does not restart numbering at the bottom of the range
+- **Verified before returning:** After minting, the tree is swept again (frontmatter IDs included, hidden and non-conforming directories included) and a taken ID is reported as `ID_COLLISION_DETECTED` instead of being returned
 - **Entity-aware:** Correct format for each entity type (goals: 3-digit, others: 4-digit)
 - **Parent-aware:** `--parent` flag generates IDs biased after existing siblings, preserving natural ordering
 - **Batch generation:** Generate multiple IDs in a single call with internal deduplication
@@ -120,3 +122,7 @@ When `--parent` is specified, the generator:
 - `PARENT_NOT_FOUND` — `--parent` ID not found on disk
 - `INVALID_PARENT` — Parent type not valid for the requested entity type
 - `ID_GENERATION_FAILED` — ID space exhausted or collision loop
+- `ID_COLLISION_DETECTED` — A generated ID turned out to be in use after all. The generator
+  re-sweeps the tree after minting and refuses to return a taken ID rather than letting a
+  duplicate land in a spec file. Re-run to get fresh IDs, and report the tree layout that hid
+  the ID from the scan.

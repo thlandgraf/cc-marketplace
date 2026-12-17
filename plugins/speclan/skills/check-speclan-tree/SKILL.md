@@ -167,7 +167,7 @@ only fail under `--strict`.
 | SPEC007 | error | Declared `type` prefix ≠ id prefix (e.g. `type: goal` with an `F-` id) |
 | SPEC008 | error | `created`/`updated` not valid ISO-8601 |
 | SPEC009 | error | `updated` is an earlier calendar day than `created` |
-| SPEC010 | error | Duplicate ID across the whole tree |
+| SPEC010 | error | Duplicate ID across the whole tree, including IDs held by archived entities |
 | SPEC011 | error | Directory-based entity: directory name ≠ contained `.md` filename |
 | SPEC012 | error | Misplaced entity (requirement not under `requirements/`, CR not under `change-requests/`, goal not in `goals/`, child feature under the wrong folder) |
 | SPEC021 | error | Entity directory has no matching `.md` file (empty/missing entity file) |
@@ -183,9 +183,18 @@ only fail under `--strict`.
 
 **SPEC004** (legacy statuses only), **SPEC006, SPEC008, SPEC009** can be repaired automatically with `--fix`.
 
-**Skipped** (not scanned): `templates/`, `artifacts/`, `_archived/`, `.local/`,
+**Not linted**: `templates/`, `artifacts/`, `_archived/`, `.local/`,
 dot-directories, and root docs (`mission.md`, `vision.md`, `AGENTS.md`,
 `CLAUDE.md`, `README.md`).
+
+**Exception — archived IDs still count.** `_archived/` is walked for entity IDs
+even though nothing inside it is linted: an archived entity keeps its ID, so a
+live entity reusing one is reported as SPEC010, naming the archived path as
+`... (archived)`. Both shapes count — a flat `CR-####-slug.md` and a change
+request stored as its own directory. The issue is always attached to the *live*
+file, so `--fix` never touches an archived file. The summary line reports how
+many archived IDs were reserved (`summary.archivedIdsScanned` in `--json`).
+Duplicates *between two archived* entities are not reported.
 
 ## Gotchas
 
