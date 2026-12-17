@@ -8,7 +8,7 @@ description: >-
   SPECLAN tree checked for structural, frontmatter, ID-uniqueness, naming,
   placement, and reference-integrity problems. Runs a Node.js checker that
   reports each issue with the rule broken, an explanation, and a fix hint.
-version: 0.2.0
+version: 0.3.0
 ---
 
 # SPECLAN Tree Checker
@@ -69,6 +69,7 @@ speclan/features/F-2000-mismatch-dir/F-2000-wrong-name.md
 
 speclan/features/F-4000-dup-a/F-4000-dup-a.md
   ✖ SPEC010 duplicate-id  ID F-4000 is used by 2 entities: features/F-4000-dup-a, features/F-4000-dup-b
+  ✖ SPEC010 duplicate-id  ID CR-0023 is already used by an archived change request: .../_archived/CR-0023-drop-unauthorized.md
       hint: IDs must be unique across the whole tree — regenerate one with the speclan-id-generator skill
 
 speclan/features/F-6000-many-issues/F-6000-many-issues.md
@@ -167,14 +168,14 @@ only fail under `--strict`.
 | SPEC007 | error | Declared `type` prefix ≠ id prefix (e.g. `type: goal` with an `F-` id) |
 | SPEC008 | error | `created`/`updated` not valid ISO-8601 |
 | SPEC009 | error | `updated` is an earlier calendar day than `created` |
-| SPEC010 | error | Duplicate ID across the whole tree |
+| SPEC010 | error | Duplicate ID across the whole tree, including a live entity reusing an archived change request's ID |
 | SPEC011 | error | Directory-based entity: directory name ≠ contained `.md` filename |
 | SPEC012 | error | Misplaced entity (requirement not under `requirements/`, CR not under `change-requests/`, goal not in `goals/`, child feature under the wrong folder) |
 | SPEC021 | error | Entity directory has no matching `.md` file (empty/missing entity file) |
 | SPEC015 | error | Broken reference: `goals`/`feature`/`parentId`/`contributors` points at a non-existent ID (or wrong type) |
 | SPEC016 | error | CR `parentType` ≠ the actual type of `parentId`'s target |
 | SPEC017 | error | CR missing a required field (`parentId, parentType, changeType`) |
-| SPEC013 | warn | Filename slug ≠ kebab-case of `title` (truncation- and stopword-tolerant) |
+| SPEC013 | warn | Filename slug longer than 25 characters |
 | SPEC014 | warn | Body's first non-empty line is not `# {title}` (H1 must match the title, no prose before it) |
 | SPEC018 | warn | Relative `[…](../x.md)` link in the body doesn't resolve on disk |
 | SPEC019 | warn | One-directional link (e.g. goal lists a feature as contributor but the feature's `goals` omits it) |
@@ -183,18 +184,52 @@ only fail under `--strict`.
 
 **SPEC004** (legacy statuses only), **SPEC006, SPEC008, SPEC009** can be repaired automatically with `--fix`.
 
+### SPEC013 — slug length
+
+The `-slug` after an entity ID is capped at **25 characters**. Windows still
+refuses paths over 260 characters; features nest several levels deep and
+directory-based entities repeat their slug at the leaf
+(`F-####-slug/F-####-slug.md`), so every character costs twice on the way down.
+
+The hint suggests a shortened slug cut at a word boundary, so the filename stays
+a readable prefix of the title rather than a word chopped mid-way. `title:` is
+never shortened — only the filename.
+
+It is a **warning, not an error**, on purpose: trees built before the cap are
+full of longer slugs (45% and 68% of entities in the two real trees this is
+calibrated against), and renaming one means renaming its directory, the file
+inside it, and every reference pointing at it. Treat it as a rule for new specs and a backlog
+for old ones, not a signal to bulk-rename. The check is name-derived, so it also
+fires on entities whose frontmatter is missing or unparseable.
+
 **Skipped** (not scanned): `templates/`, `artifacts/`, `_archived/`, `.local/`,
 dot-directories, and root docs (`mission.md`, `vision.md`, `AGENTS.md`,
 `CLAUDE.md`, `README.md`).
+
+### The one exception: archived change-request IDs
+
+`change-requests/_archived/` is skipped for **linting** — merging a CR moves it
+there rather than deleting it, so the folder is immutable history written under
+whatever rules applied at the time, and rewriting it to satisfy today's rules
+would be wrong.
+
+Its **IDs are still taken**, though, so they are collected separately and fed
+into SPEC010. A live entity that reuses an archived CR's number leaves two files
+sharing an ID and silently forks that spec's audit trail — the exact failure the
+`speclan-id-generator` skill exists to prevent. Only live-vs-archived clashes are
+reported, and the live side is always the one to regenerate; an archive-only
+clash would be noise nobody can act on.
 
 ## Gotchas
 
 These are calibrated against real speclan trees — the checker deliberately does
 **not** flag them:
 
-- **Truncated slugs are fine.** `F-3683-security-and-authenticati/` matching its
-  own `.md` is valid even though the slug is cut mid-word; SPEC011 only fires on
-  a true dir≠file mismatch, and SPEC013 treats the slug as a prefix of the title.
+- **A slug need not spell out its `title`.** `F-3683-security-and-authenticati/`
+  matching its own `.md` is valid even though the slug is cut mid-word and drops
+  most of the title. SPEC011 only fires on a true dir≠file mismatch, and the only
+  thing checked about slug *content* is its length (SPEC013). Filenames are
+  identifiers, not prose — `title:` carries the full wording.
 - **`type: change-request`** (kebab) is accepted alongside `changeRequest` — it
   is the dominant on-disk spelling and a documented tooling alias.
 - **A requirement's parent is structural.** `feature:` in requirement

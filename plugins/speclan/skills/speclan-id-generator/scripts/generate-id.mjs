@@ -171,6 +171,12 @@ function output(result) {
 }
 
 // apps/speclan-cli/src/generate-id/index.ts
+// Archived change requests live in `change-requests/_archived/` and keep their
+// IDs forever — that folder is the immutable CR audit trail, so a merged CR is
+// moved there rather than deleted. Its IDs must stay reserved: minting a new
+// CR-#### that already exists in the archive silently forks the history of a
+// spec, and nothing downstream would flag it.
+var ARCHIVED_DIR = "_archived";
 var SUPPORTED_TYPES = {
   goal: "Goal (G-###)",
   feature: "Feature (F-####)",
@@ -279,15 +285,20 @@ async function scanSpecDirectory(speclanRoot) {
     }
   }
   async function scanCRDir(parentDir) {
-    for (const entry of await safeReaddir(join(parentDir, "change-requests"))) {
-      const match = entry.name.match(/^(CR-\d{4})-/);
-      if (match) {
-        const crPath = join(parentDir, "change-requests", entry.name);
-        entities.push({
-          id: match[1],
-          type: "changeRequest",
-          absolutePath: entry.isDirectory() ? join(crPath, `${entry.name}.md`) : crPath
-        });
+    const crRoot = join(parentDir, "change-requests");
+    // Scan the live folder and the archive side by side: both hold real,
+    // already-allocated CR IDs, and only the live one is visible in the tree.
+    for (const dir of [crRoot, join(crRoot, ARCHIVED_DIR)]) {
+      for (const entry of await safeReaddir(dir)) {
+        const match = entry.name.match(/^(CR-\d{4})-/);
+        if (match) {
+          const crPath = join(dir, entry.name);
+          entities.push({
+            id: match[1],
+            type: "changeRequest",
+            absolutePath: entry.isDirectory() ? join(crPath, `${entry.name}.md`) : crPath
+          });
+        }
       }
     }
   }
@@ -338,14 +349,18 @@ var TYPE_PREFIX = {
   requirement: "R-",
   changeRequest: "CR-"
 };
-async function scanSiblingIds(directory, pattern) {
+// A sibling is on disk either as a directory (`R-0015-i18n/`) or as a flat file
+// (`CR-0072-add-role.md`) — CRs in particular are usually files — so identity
+// comes from the name pattern, not from the entry kind. `excludeId` drops the
+// parent's own `F-XXXX-name.md`, which sits alongside its child features and
+// would otherwise be read as the highest sibling and drag the anchor to the
+// parent's own number.
+async function scanSiblingIds(directory, pattern, excludeId) {
   const ids = [];
   for (const entry of await safeReaddir(directory)) {
-    if (entry.isDirectory()) {
-      const match = entry.name.match(pattern);
-      if (match) {
-        ids.push(match[1]);
-      }
+    const match = entry.name.match(pattern);
+    if (match && match[1] !== excludeId) {
+      ids.push(match[1]);
     }
   }
   return ids;
@@ -446,7 +461,14 @@ async function main() {
     }
     const parentDir = dirname(parentEntity.absolutePath);
     const siblingDir = config.siblingSubdir ? join(parentDir, config.siblingSubdir) : parentDir;
-    const siblingIds = await scanSiblingIds(siblingDir, config.siblingPattern);
+    const siblingIds = await scanSiblingIds(siblingDir, config.siblingPattern, parentId);
+    if (entityType === "changeRequest") {
+      // An archived CR still occupies its slot in the ordering, so the
+      // end-biased anchor has to sit above the archive as well.
+      siblingIds.push(
+        ...await scanSiblingIds(join(siblingDir, ARCHIVED_DIR), config.siblingPattern, parentId)
+      );
+    }
     const prefix = TYPE_PREFIX[entityType];
     context = prefix ? buildGenerationContext(siblingIds, prefix) : void 0;
   } else {

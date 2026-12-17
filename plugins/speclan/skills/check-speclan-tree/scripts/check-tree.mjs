@@ -15,8 +15,39 @@
 //
 // Zero external dependencies — Node built-ins only (matches query.mjs / detect-speclan.mjs).
 
-import { readdirSync, readFileSync, writeFileSync, statSync, existsSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync, writeSync, statSync, existsSync } from "node:fs";
 import { basename, dirname, join, resolve, relative } from "node:path";
+
+// ---------------------------------------------------------------------------
+// Output
+// ---------------------------------------------------------------------------
+
+// Write to a file descriptor synchronously (1 = stdout, 2 = stderr).
+//
+// `process.stdout.write` is asynchronous when stdout is a pipe: it only queues
+// the data, and the `process.exit()` that follows a report discards whatever
+// the ~64KB pipe buffer could not accept. On any real tree the report runs to
+// hundreds of KB, so `check-tree.mjs --json | jq` silently received truncated,
+// unparseable output while the same command redirected to a file was complete.
+// Writing to the descriptor directly bypasses the stream and its buffering, so
+// the report survives however the process exits.
+function emit(text, fd = 1) {
+  const buf = Buffer.from(text, "utf8");
+  let off = 0;
+  while (off < buf.length) {
+    try {
+      off += writeSync(fd, buf, off, buf.length - off);
+    } catch (e) {
+      // Node puts pipes in non-blocking mode, so a full buffer surfaces as
+      // EAGAIN. The reader is still there and will drain it — retry rather
+      // than drop the rest of the report.
+      if (e.code === "EAGAIN") continue;
+      // The reader went away (`| head`, `| grep -q`). Nothing left to say.
+      if (e.code === "EPIPE") return;
+      throw e;
+    }
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Rule catalog: code -> { name, severity, why }
@@ -35,7 +66,7 @@ const RULES = {
   SPEC010: { name: "duplicate-id", severity: "error" },
   SPEC011: { name: "dir-file-name-mismatch", severity: "error" },
   SPEC012: { name: "misplaced-entity", severity: "error" },
-  SPEC013: { name: "slug-title-mismatch", severity: "warn" },
+  SPEC013: { name: "slug-too-long", severity: "warn" },
   SPEC014: { name: "h1-title-mismatch", severity: "warn" },
   SPEC015: { name: "broken-reference", severity: "error" },
   SPEC016: { name: "parent-type-mismatch", severity: "error" },
@@ -77,8 +108,25 @@ const PREFIX_TYPE = { G: "goal", F: "feature", R: "requirement", CR: "changeRequ
 
 const CR_CHANGE_TYPES = ["enhancement", "bugfix", "breaking", "deprecation", "documentation"];
 
-// Directories that never contain entities — skip wholesale.
-const SKIP_DIRS = new Set(["artifacts", "templates", "_archived", ".local", "node_modules", ".git"]);
+// The change-request archive. Merging a CR *moves* it here rather than deleting
+// it, so the folder is immutable history: its files are deliberately not linted
+// (they were written under whatever rules applied at the time, and rewriting
+// history to satisfy today's rules would be wrong). Their IDs are still taken
+// though, so they are collected separately for the uniqueness check — see
+// collectArchivedCrIds.
+const ARCHIVED_DIR = "_archived";
+
+// Directories that never contain entities to lint — skip wholesale.
+const SKIP_DIRS = new Set(["artifacts", "templates", ARCHIVED_DIR, ".local", "node_modules", ".git"]);
+
+// Maximum length of the `-slug` that follows an entity ID in a filename or
+// directory name. Windows still refuses paths over 260 characters; features
+// nest several levels deep and directory-based entities repeat their slug at
+// the leaf (`F-####-slug/F-####-slug.md`), so every character costs twice on
+// the way down. Warn rather than error: trees predating the cap are full of
+// longer slugs, and renaming one means renaming its directory, the file inside
+// it, and every reference pointing at it.
+const MAX_SLUG_LEN = 25;
 
 const ISO_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 
@@ -118,15 +166,15 @@ function parseArgs(argv) {
     else if (arg === "--strict") opts.strict = true;
     else if (arg === "--fix") opts.fix = true;
     else if (arg === "-h" || arg === "--help") {
-      process.stdout.write(USAGE);
+      emit(USAGE);
       process.exit(0);
     } else if (arg.startsWith("-")) {
-      process.stderr.write(`ERROR: Unknown option: ${arg}\n\n${USAGE}`);
+      emit(`ERROR: Unknown option: ${arg}\n\n${USAGE}`, 2);
       process.exit(1);
     } else if (!opts.dir) {
       opts.dir = arg;
     } else {
-      process.stderr.write("ERROR: Multiple speclan-dir arguments provided\n\n" + USAGE);
+      emit("ERROR: Multiple speclan-dir arguments provided\n\n" + USAGE, 2);
       process.exit(1);
     }
   }
@@ -286,6 +334,37 @@ function collect(dir, acc) {
   }
 }
 
+// Collect CR IDs out of every `change-requests/_archived/` folder in the tree.
+//
+// `collect` skips the archive so its contents are never linted; this walks the
+// same tree independently and takes nothing but the ID from each name. Archived
+// CRs exist as flat `.md` files or as folders, so both entry kinds count.
+//
+// Returns a Map of idName -> [rootRel paths].
+function collectArchivedCrIds(dir, root, acc = new Map()) {
+  for (const ent of safeReaddir(dir)) {
+    const { dir: isD, file: isF } = entryKind(dir, ent);
+    const full = join(dir, ent.name);
+    if (isD && ent.name === ARCHIVED_DIR && basename(dir) === "change-requests") {
+      for (const a of safeReaddir(full)) {
+        const kind = entryKind(full, a);
+        const base = kind.file ? basename(a.name, ".md") : a.name;
+        if (kind.file && !a.name.endsWith(".md")) continue;
+        const c = classify(base);
+        if (!c || c.type !== "changeRequest") continue;
+        if (!acc.has(c.id)) acc.set(c.id, []);
+        acc.get(c.id).push(relative(root, join(full, a.name)));
+      }
+      continue;
+    }
+    // Keep walking ordinary directories, but stay out of the noise dirs.
+    if (isD && !SKIP_DIRS.has(ent.name) && !ent.name.startsWith(".")) {
+      collectArchivedCrIds(full, root, acc);
+    }
+  }
+  return acc;
+}
+
 // ---------------------------------------------------------------------------
 // Main checking
 // ---------------------------------------------------------------------------
@@ -424,6 +503,25 @@ function run(root) {
     }
   }
 
+  // A merged CR keeps its ID forever, so a live entity that reuses one collides
+  // with history: two files share a CR number and the audit trail silently
+  // forks. Only live-vs-archived is reported — the archive itself is immutable,
+  // so flagging an archive-only clash would be noise nobody can act on. The
+  // live side is always the one to regenerate.
+  const archivedCrIds = collectArchivedCrIds(root, root);
+  for (const [id, paths] of archivedCrIds) {
+    const live = byId.get(id);
+    if (!live) continue;
+    for (const e of live) {
+      add(
+        "SPEC010",
+        e.file || e.dir,
+        `ID ${id} is already used by an archived change request: ${paths.join(", ")}`,
+        `archived change requests are immutable history and keep their IDs — regenerate this entity's ID with the speclan-id-generator skill`
+      );
+    }
+  }
+
   // Index for reference resolution (first entity wins on dup).
   const idIndex = new Map();
   for (const e of entities) if (!idIndex.has(e.idName)) idIndex.set(e.idName, e);
@@ -451,6 +549,20 @@ function run(root) {
       if (!segs.includes("change-requests")) {
         add("SPEC012", e.file || e.dir, `change request ${e.idName} is not inside a change-requests/ directory`, `move it to <parent-entity>/change-requests/`);
       }
+    }
+  }
+
+  // --- Slug length (SPEC013) ---------------------------------------------
+  // Name-derived, so it runs for every entity — including ones whose
+  // frontmatter is missing or unparseable.
+  for (const e of entities) {
+    if (e.slug && e.slug.length > MAX_SLUG_LEN) {
+      add(
+        "SPEC013",
+        e.file || e.dir,
+        `filename slug "${e.slug}" is ${e.slug.length} characters — the cap is ${MAX_SLUG_LEN}`,
+        `shorten the slug to "${shortenSlug(e.slug)}" (keep \`title:\` fully descriptive) — renaming a directory-based entity means renaming the directory, the file inside it, and every reference to it`
+      );
     }
   }
 
@@ -552,14 +664,6 @@ function run(root) {
       add("SPEC009", e.file, `updated (${updated}) is earlier than created (${created})`, `set updated to the current time (must be ≥ created)`, {
         fix: { path: e.file, field: "updated", value: created, quote: true },
       });
-    }
-
-    // SPEC013 — slug matches kebab(title): truncation-aware and stopword-tolerant
-    // (slugs may drop of/and/for and truncate the tail) (warn).
-    if (typeof d.title === "string" && d.title !== "" && e.slug) {
-      if (!slugMatchesTitle(e.slug, d.title)) {
-        add("SPEC013", e.file, `filename slug "${e.slug}" does not match the title "${d.title}" (expected "${kebab(d.title)}" or a truncation of it)`, `rename the file/dir slug to match the title, or update the title`);
-      }
     }
 
     // SPEC014 — body H1 matches title (warn).
@@ -772,36 +876,20 @@ function structuralParentFeature(rootRel) {
   return null;
 }
 
-function kebab(s) {
-  return String(s)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
-// Slugs are generated from the title but may drop stopwords and truncate the
-// tail. Accept the slug if its tokens are a prefix of the title tokens (with or
-// without stopwords), allowing the final slug token to be a prefix (truncation).
-const SLUG_STOPWORDS = new Set(["of", "and", "for", "the", "a", "an", "to", "in", "on", "from", "with", "by", "or", "at"]);
-
-function isTokenPrefix(slugTokens, titleTokens) {
-  if (slugTokens.length === 0 || slugTokens.length > titleTokens.length) return false;
-  for (let i = 0; i < slugTokens.length; i++) {
-    const last = i === slugTokens.length - 1;
-    if (slugTokens[i] === titleTokens[i]) continue;
-    if (last && titleTokens[i].startsWith(slugTokens[i])) continue; // truncated tail token
-    return false;
+// Cut a slug down to the cap on a word boundary, keeping the leading
+// hyphen-separated words that fit. The result stays a readable prefix of the
+// title instead of a word chopped mid-way, which is what keeps the filename and
+// the `title:` recognizable as the same thing in a directory listing.
+function shortenSlug(slug, max = MAX_SLUG_LEN) {
+  if (slug.length <= max) return slug;
+  let out = "";
+  for (const word of slug.split("-")) {
+    const next = out ? `${out}-${word}` : word;
+    if (next.length > max) break;
+    out = next;
   }
-  return true;
-}
-
-function slugMatchesTitle(slug, title) {
-  const k = kebab(title);
-  if (slug === k || k.startsWith(slug)) return true; // exact or whole-string truncation
-  const titleTokens = k.split("-").filter(Boolean);
-  const slugTokens = slug.split("-").filter(Boolean);
-  if (isTokenPrefix(slugTokens, titleTokens)) return true;
-  return isTokenPrefix(slugTokens, titleTokens.filter((w) => !SLUG_STOPWORDS.has(w)));
+  // A first word longer than the cap leaves no boundary to cut at.
+  return out || slug.slice(0, max).replace(/-+$/, "");
 }
 
 // ---------------------------------------------------------------------------
@@ -817,7 +905,7 @@ function reportText(result, strict) {
   const out = [];
   if (issues.length === 0) {
     out.push(`✓ No issues found — checked ${filesChecked} entit${filesChecked === 1 ? "y" : "ies"}.`);
-    process.stdout.write(out.join("\n") + "\n");
+    emit(out.join("\n") + "\n");
     return { errors, warnings };
   }
 
@@ -845,7 +933,7 @@ function reportText(result, strict) {
   out.push(
     `${prefix}Summary: ${errors} error${errors === 1 ? "" : "s"}, ${warnings} warning${warnings === 1 ? "" : "s"}${fixedCount ? " remaining" : ""} across ${byFile.size} file${byFile.size === 1 ? "" : "s"} (${filesChecked} checked)  →  ${verdict}`
   );
-  process.stdout.write(out.join("\n") + "\n");
+  emit(out.join("\n") + "\n");
   return { errors, warnings };
 }
 
@@ -857,7 +945,7 @@ function reportJson(result, strict) {
   const ok = errors === 0 && (!strict || warnings === 0);
   // Drop the internal `fix` descriptor from the emitted issues.
   const clean = issues.map(({ fix, ...rest }) => rest);
-  process.stdout.write(
+  emit(
     JSON.stringify({ ok, summary: { errors, warnings, fixed, filesChecked, entityCount }, issues: clean }, null, 2) + "\n"
   );
   return { errors, warnings };
@@ -869,7 +957,7 @@ function main() {
 
   let root = opts.dir ? resolve(opts.dir) : detectSpeclan(process.cwd()) || resolve("speclan");
   if (!isDir(root)) {
-    process.stderr.write(`ERROR: SPECLAN directory not found: ${root}\n`);
+    emit(`ERROR: SPECLAN directory not found: ${root}\n`, 2);
     process.exit(1);
   }
 

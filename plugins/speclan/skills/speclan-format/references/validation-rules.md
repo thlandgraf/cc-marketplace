@@ -64,6 +64,37 @@ f-1049-pet-management/F-1049-pet-management.md    ✗ (case mismatch)
 1. File format: `<ID>-<kebab-case-title>.md`
 2. Placed directly in parent directory (no subdirectory)
 
+### Slug Length
+
+The kebab-case slug is capped at **20 characters** for every entity type, so
+deeply nested trees stay under the 260-character path limit Windows enforces.
+Directory-based entities pay for their slug twice (`F-####-slug/F-####-slug.md`),
+which is what makes long slugs expensive.
+
+Derivation: kebab-case the title, keep the leading words that fit in 20
+characters cutting only at hyphens, drop a trailing hyphen. The slug is a prefix
+of the title, not an abbreviation, so the two stay recognizable as one name.
+`title:` itself is never shortened.
+
+```
+# Valid                                    slug length
+F-1049-pet-management/                     14  ✓
+R-0017-windows-git-long/                   16  ✓  title: Windows Git Long-Path Support for Descriptive Filenames
+CR-0023-restrict-sales-case.md             19  ✓
+G-292-internationalization.md              20  ✓  exactly at the cap
+
+# Invalid
+R-0017-windows-git-long-path-support/      29  ✗ over the cap
+R-0017-windows-git-long-pat/               20  ✗ fits, but chopped "path" mid-way — cut at a hyphen
+R-0017-wgl-support/                        11  ✗ invented abbreviation — use a prefix of the title
+R-0017-windows-git-long-/                  17  ✗ trailing hyphen left by the cut
+```
+
+Applies to entities being **created or renamed**. Trees built before the cap
+commonly hold longer slugs; renaming one requires renaming its directory, its
+file, and every reference pointing at it, so leave them unless a migration is
+explicitly requested.
+
 ## Parent-Child Relationship Validation
 
 Entities must correctly reference their parents:
@@ -200,6 +231,7 @@ Before creating/updating any SPECLAN entity, verify:
 - [ ] `status` is valid for entity type
 - [ ] Parent references (if any) point to existing entities
 - [ ] File/directory naming matches convention
+- [ ] Slug is at most 20 characters, cut at a word boundary, no trailing hyphen
 - [ ] File placed in correct directory location
 - [ ] If entity is read-only, Change Request exists
 - [ ] `updated` timestamp is current ISO-8601

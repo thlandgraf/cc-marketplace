@@ -8,7 +8,7 @@ description: >-
   (Goal, Feature, Requirement, ChangeRequest). Provides foundational knowledge
   for all speclan/ directory operations including file structure, validation rules,
   status lifecycle, and entity relationships.
-version: 0.2.0
+version: 0.3.0
 ---
 
 # SPECLAN Format Knowledge
@@ -26,12 +26,53 @@ The **directory/filename pattern** `{PREFIX}-{ID}-{slug}` is authoritative:
 ```
 F-1049-pet-management/F-1049-pet-management.md
 │  │    │              └─ File MUST match directory name
-│  │    └─ Kebab-case slug from title
+│  │    └─ Kebab-case slug from title, at most 20 characters
 │  └─ 4-digit numeric ID (randomly generated)
 └─ Entity prefix (F=Feature, R=Requirement, etc.)
 ```
 
 **Extract ID from filename, NOT frontmatter** for indexing and collision checks.
+
+### Slug Length: 20 Characters
+
+The `-slug` after the ID is the kebab-cased title, and it stops at **20
+characters**.
+
+The cap exists because Windows still refuses paths over 260 characters.
+Features nest several levels deep, and directory-based entities repeat their
+slug at the leaf (`F-####-slug/F-####-slug.md`), so every character you spend
+costs twice on the way down. A tree that reads fine on macOS becomes
+un-clonable on Windows.
+
+To derive a slug:
+
+1. Kebab-case the title — lowercase, non-alphanumerics collapsed to single
+   hyphens, no leading or trailing hyphen.
+2. Keep the **leading words** that fit in 20 characters, cutting at a hyphen so
+   no word is chopped mid-way. The slug is a *prefix* of the title, never an
+   invented abbreviation — that is what keeps the filename and the `title:`
+   recognizable as the same thing when someone scans a directory listing.
+3. Drop any trailing hyphen the cut leaves behind.
+
+Only the filename shortens; `title:` in frontmatter stays fully descriptive. A
+title that kebab-cases to nothing (all punctuation) falls back to the bare ID.
+
+| `title:` | Slug | Path |
+|---|---|---|
+| Pet Management | `pet-management` (14) | `F-1049-pet-management/` |
+| Spec Kit Extension for SPECLAN | `spec-kit-extension` (18) | `F-8907-spec-kit-extension/` |
+| Windows Git Long-Path Support for Descriptive Filenames | `windows-git-long` (16) | `R-0017-windows-git-long/` |
+| Restrict Sales Case creation to assigned Prospect owner | `restrict-sales-case` (19) | `CR-0023-restrict-sales-case.md` |
+
+Because the cap bites off the *end* of the title, front-load the distinctive
+words when writing one. A title opening with filler — `Support for…`,
+`Handling of…` — yields a slug that identifies nothing.
+
+**This governs specs you create or deliberately rename. It is not a cleanup
+mandate.** Most existing trees predate the cap and are full of longer slugs;
+renaming one means renaming its directory, the file inside it, and every
+cross-reference that points at it, so a bulk pass would churn the tree for no
+gain. Leave existing slugs alone unless the user asks for a migration.
 
 ### Entity Prefixes
 
@@ -285,6 +326,9 @@ To create a new spec:
    ```
 
 3. **Create file in correct location:**
+
+   Derive `slug` from the title first — kebab-case, leading words, 20 characters
+   max (see [Slug Length](#slug-length-20-characters)).
 
    **For Goals:** `speclan/goals/G-###-slug.md` (flat file)
 

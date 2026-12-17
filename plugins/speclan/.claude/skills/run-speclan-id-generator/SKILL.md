@@ -5,8 +5,8 @@ description: >-
   the tool that mints SPECLAN entity IDs (G-###, F-/R-/CR-####). Use when asked
   to "run the id generator", "test generate-id", "verify the ID gap", "check ID
   generation", or after changing the end-biased gap constants or the
-  overflow/random fallback.
-version: 0.1.0
+  overflow/random fallback, or the scanning of archived change requests.
+version: 0.2.0
 ---
 
 # Run: speclan-id-generator
@@ -14,7 +14,9 @@ version: 0.1.0
 `generate-id.mjs` is a zero-dependency Node CLI that mints collision-free
 SPECLAN IDs. It has no GUI — the driver is a **CLI smoke script** that spawns the
 generator against a throwaway `speclan/` tree and asserts its output, exit codes,
-and the **end-biased gap distribution** (the regression check for gap changes).
+the **end-biased gap distribution** (the regression check for gap changes), and
+that **archived change requests stay reserved** (the regression check for
+`_archived/` scanning).
 
 Paths below are relative to the plugin root (`plugins/speclan/`).
 
@@ -41,6 +43,8 @@ Verified output (this exits `0` on success, `1` on any failed check):
   ✓ --type requirement -> R-0090
   ✓ invalid --type errors (exit 1, ok:false)
   ✓ overflow near F-9998 -> random unique in-range [F-6650, F-0694, F-9477, F-4241, F-2920]
+  ✓ archived CR ids stay reserved (20 minted, 0 reused from 300 archived)
+  ✓ --parent anchors above live + archived CRs (max sibling 500 -> 543, 627, 649, 673, 735)
   ✓ all 100 gaps within [5, 95] (observed 5..95)
   ✓ spread exceeds the old 5..15 range (max gap 95)
 
@@ -100,6 +104,24 @@ In `skills/speclan-id-generator/scripts/generate-id.mjs`:
 
 Changing the gap = edit those two constants; changing the overflow behavior =
 edit `generateEndBiasedId`. Re-run the driver to confirm.
+
+## The archived-CR rule (what the driver guards)
+
+Merging a change request **moves** it to `change-requests/_archived/` instead of
+deleting it — that folder is the immutable CR history. Those IDs are therefore
+still allocated even though they no longer appear in the tree, so the generator
+scans `_archived/` alongside the live folder (`ARCHIVED_DIR` / `scanCRDir`), and
+`--parent` anchors above archived siblings too. Skipping the archive lets the
+generator re-mint a live ID, which forks a spec's history across two files that
+share a CR number with nothing downstream flagging it.
+
+The related trap is entry kind: CRs are usually **flat `.md` files**, while
+features and requirements are usually **directories**. `scanSiblingIds` matches
+on the `<PREFIX>-<digits>-` name pattern rather than on `isDirectory()` — a
+directory-only filter makes every CR sibling invisible, and `--parent` silently
+degrades to a walk from zero. It excludes the parent's own `F-XXXX-name.md`,
+which sits alongside its child feature folders and would otherwise be read as
+the highest sibling.
 
 ## Gotchas
 

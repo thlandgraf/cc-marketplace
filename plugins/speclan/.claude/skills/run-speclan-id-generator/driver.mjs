@@ -6,6 +6,8 @@
 //   - --help exits 0
 //   - --type {goal,feature,requirement} return correctly-formatted IDs (exit 0)
 //   - an invalid --type errors with ok:false (exit 1)
+//   - archived change requests (change-requests/_archived/) stay RESERVED:
+//     their IDs are never re-minted, and they still anchor --parent ordering
 //   - the END-BIASED GAP is uniform in [MIN, MAX] — defaults to 5..95 — by
 //     sampling a --count batch and measuring the gap between consecutive IDs.
 //     This is the regression check for the gap change.
@@ -64,7 +66,23 @@ function makeTree(seedFeatureId) {
     join(dir, `${seedFeatureId}-seed.md`),
     `---\nid: ${seedFeatureId}\ntype: feature\ntitle: Seed\nstatus: draft\nowner: t\ncreated: '2026-01-01'\nupdated: '2026-01-02'\ngoals:\n  - G-100\n---\n\n# Seed\n`
   );
-  return { root, speclan: join(root, "speclan") };
+  return { root, speclan: join(root, "speclan"), featureDir: dir };
+}
+
+// Drop CR files into a feature's change-requests folder. `archived` writes them
+// into `_archived/` instead — the immutable CR history, whose IDs are just as
+// allocated as the live ones even though they no longer show up in the tree.
+function seedCRs(featureDir, ids, { archived = false } = {}) {
+  const dir = archived
+    ? join(featureDir, "change-requests", "_archived")
+    : join(featureDir, "change-requests");
+  mkdirSync(dir, { recursive: true });
+  for (const id of ids) {
+    writeFileSync(
+      join(dir, `${id}-seeded.md`),
+      `---\nid: ${id}\ntype: change-request\ntitle: Seeded\nstatus: ${archived ? "merged" : "open"}\n---\n\n# Seeded\n`
+    );
+  }
 }
 
 console.log(`generator: ${GENERATOR}`);
@@ -118,6 +136,54 @@ try {
         : bad("overflow -> random", `status=${r.status} ids=${JSON.stringify(ids)} uniq=${uniq} inRange=${inRange} drewLow=${drewLow}`);
     } finally {
       rmSync(t2.root, { recursive: true, force: true });
+    }
+  }
+
+  // --- Archived CRs stay reserved ----------------------------------------
+  // A merged CR is moved to `change-requests/_archived/`, not deleted, so its
+  // ID is still taken. A scanner that only reads the live folder happily hands
+  // the same CR-#### out again, which forks that spec's history silently.
+  // Saturating the low range with archived IDs makes the bug deterministic:
+  // if the archive is ignored, the walk from 0 lands inside it immediately.
+  {
+    const t3 = makeTree("F-0100");
+    try {
+      const archivedIds = [];
+      for (let n = 1; n <= 300; n++) archivedIds.push(`CR-${String(n).padStart(4, "0")}`);
+      seedCRs(t3.featureDir, archivedIds, { archived: true });
+
+      const r = gen(["--type", "changeRequest", "--count", "20", "--raw", "--speclan-root", t3.speclan]);
+      const ids = r.stdout.trim().split("\n").map((l) => l.trim()).filter((l) => /^CR-\d{4}$/.test(l));
+      const reused = ids.filter((id) => archivedIds.includes(id));
+      r.status === 0 && ids.length === 20 && reused.length === 0
+        ? ok(`archived CR ids stay reserved (20 minted, 0 reused from 300 archived)`)
+        : bad("archived CRs reserved", `status=${r.status} reused=${JSON.stringify(reused)} ids=${JSON.stringify(ids)}`);
+    } finally {
+      rmSync(t3.root, { recursive: true, force: true });
+    }
+  }
+
+  // --- CR siblings anchor --parent ordering -------------------------------
+  // CRs live on disk as flat `.md` files, not folders. A sibling scan that only
+  // looks at directories sees none of them, so --parent silently degrades to a
+  // walk from zero instead of continuing after the newest CR. Archived siblings
+  // count too: they still occupy their slot in the ordering.
+  {
+    const t4 = makeTree("F-0100");
+    try {
+      seedCRs(t4.featureDir, ["CR-0200", "CR-0210"]);
+      seedCRs(t4.featureDir, ["CR-0500"], { archived: true });
+
+      const r = gen(["--type", "changeRequest", "--parent", "F-0100", "--count", "5", "--raw", "--speclan-root", t4.speclan]);
+      const nums = r.stdout.trim().split("\n").map((l) => l.trim())
+        .filter((l) => /^CR-\d{4}$/.test(l)).map((l) => Number(l.slice(3)));
+      const aboveArchive = nums.length === 5 && nums.every((n) => n > 500);
+      const firstGapOk = nums.length === 5 && nums[0] - 500 >= MIN && nums[0] - 500 <= MAX;
+      r.status === 0 && aboveArchive && firstGapOk
+        ? ok(`--parent anchors above live + archived CRs (max sibling 500 -> ${nums.join(", ")})`)
+        : bad("--parent CR anchoring", `status=${r.status} nums=${JSON.stringify(nums)} aboveArchive=${aboveArchive} firstGapOk=${firstGapOk}`);
+    } finally {
+      rmSync(t4.root, { recursive: true, force: true });
     }
   }
 
