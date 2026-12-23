@@ -8,17 +8,6 @@ Every plan file begins with:
 # Manual Implementation Plan
 ```
 
-## Contents
-
-- [Checkbox States](#checkbox-states)
-- [Pre-Checking Logic](#pre-checking-logic)
-- [Structure — Three Levels](#structure--three-levels)
-- [Element Format](#element-format)
-- [Formatting Rules](#formatting-rules)
-- [Paths](#paths)
-- [Change Request Annotation](#change-request-annotation)
-- [Concrete Example](#concrete-example)
-
 ## Checkbox States
 
 The `implement-manual` skill transitions checkboxes through these states:
@@ -119,20 +108,20 @@ This example shows the exact output format with all three levels and pre-checkin
 ````markdown
 # Manual Implementation Plan
 
-- [ ] [F-0297] Appointment Booking
-  - [F-0297](speclan/features/F-0297-appointment-booking/F-0297-appointment-booking.md)
-  - [ ] [R-0266] Free Slot Calendar
-    - [R-0266](speclan/features/F-0297-appointment-booking/requirements/R-0266-free-slot-calendar/R-0266-free-slot-calendar.md)
-  - [ ] [R-0340] Service Selection
-    - [R-0340](speclan/features/F-0297-appointment-booking/requirements/R-0340-service-selection/R-0340-service-selection.md)
-  - [ ] [R-0754] Booking Confirmation
-    - [R-0754](speclan/features/F-0297-appointment-booking/requirements/R-0754-booking-confirmation/R-0754-booking-confirmation.md)
-  - [ ] [R-1106] Waiting List
-    - [R-1106](speclan/features/F-0297-appointment-booking/requirements/R-1106-waiting-list/R-1106-waiting-list.md)
-  - [ ] [R-1496] Reminder Messages
-    - [R-1496](speclan/features/F-0297-appointment-booking/requirements/R-1496-reminder-messages/R-1496-reminder-messages.md)
-  - [ ] [R-1635] Opening Hours
-    - [R-1635](speclan/features/F-0297-appointment-booking/requirements/R-1635-opening-hours/R-1635-opening-hours.md)
+- [ ] [F-0297] SVG Dependency Graph Rendering
+  - [F-0297](speclan/features/F-0297-svg-dependency-graph-rendering/F-0297-svg-dependency-graph-rendering.md)
+  - [ ] [R-0266] Bottom-Up Layered Layout
+    - [R-0266](speclan/features/F-0297-svg-dependency-graph-rendering/requirements/R-0266-bottom-up-layered-layout/R-0266-bottom-up-layered-layout.md)
+  - [ ] [R-0340] Pill-Shaped Dependency Labels
+    - [R-0340](speclan/features/F-0297-svg-dependency-graph-rendering/requirements/R-0340-pill-shaped-dependency-labels/R-0340-pill-shaped-dependency-labels.md)
+  - [ ] [R-0754] Directional Arrow Connections
+    - [R-0754](speclan/features/F-0297-svg-dependency-graph-rendering/requirements/R-0754-directional-arrow-connections/R-0754-directional-arrow-connections.md)
+  - [ ] [R-1106] Dynamic Size Reduction by Depth
+    - [R-1106](speclan/features/F-0297-svg-dependency-graph-rendering/requirements/R-1106-dynamic-size-reduction-by-depth/R-1106-dynamic-size-reduction-by-depth.md)
+  - [ ] [R-1496] Hover Tooltips with HTML Details
+    - [R-1496](speclan/features/F-0297-svg-dependency-graph-rendering/requirements/R-1496-hover-tooltips-with-html-details/R-1496-hover-tooltips-with-html-details.md)
+  - [ ] [R-1635] Standalone TypeScript Package Delivery
+    - [R-1635](speclan/features/F-0297-svg-dependency-graph-rendering/requirements/R-1635-standalone-typescript-package-delivery/R-1635-standalone-typescript-package-delivery.md)
 - [x] [F-1200] Pet Health Tracking
   - [F-1200](speclan/features/F-1200-pet-health-tracking/F-1200-pet-health-tracking.md)
   - [x] [R-0500] Alert System

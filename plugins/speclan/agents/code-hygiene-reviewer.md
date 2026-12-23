@@ -1,8 +1,26 @@
 ---
 name: code-hygiene-reviewer
-description: "Reviews the hygiene of given implementation files: naming, duplication, dead code, type safety, error handling. Returns findings with file:line evidence. Use for a code quality review, for example from review-manual."
+color: magenta
 model: sonnet
-color: orange
+description: Use this agent to review code hygiene and structural quality of implementation files. Analyzes naming conventions, duplication, dead code, type safety, error handling patterns, and other structural concerns. Returns categorized findings with file:line evidence.
+
+  <example>
+  Context: Review-manual skill needs code hygiene review
+  user: "Review code hygiene for the implementation files of F-0297"
+  assistant: "I'll use the code-hygiene-reviewer agent to analyze structural quality."
+  <commentary>
+  Code hygiene review request triggers the agent.
+  </commentary>
+  </example>
+
+  <example>
+  Context: User wants to check code quality before accepting a review
+  user: "Check the code quality of these implementation files"
+  assistant: "I'll use the code-hygiene-reviewer agent to check structural quality."
+  <commentary>
+  General code quality check triggers the agent.
+  </commentary>
+  </example>
 tools:
   - Read
   - Glob

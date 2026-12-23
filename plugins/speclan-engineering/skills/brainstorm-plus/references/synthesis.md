@@ -2,19 +2,6 @@
 
 Phase 3 of the brainstorm-plus pipeline: parse the free-form markdown returned by each subagent, cluster similar ideas across techniques, identify the 2–3 strongest threads, and present them to the user for a drill-down choice.
 
-## Contents
-
-- [Input](#input)
-- [Step 1 — Parse ideas from each agent's output](#step-1--parse-ideas-from-each-agents-output)
-- [Step 2 — Build the idea pool](#step-2--build-the-idea-pool)
-- [Step 3 — Cluster by similarity](#step-3--cluster-by-similarity)
-- [Step 4 — Identify strong threads](#step-4--identify-strong-threads)
-- [Step 5 — Pick the top 3 threads](#step-5--pick-the-top-3-threads)
-- [Step 6 — Synthesize each thread](#step-6--synthesize-each-thread)
-- [Step 7 — Present to user](#step-7--present-to-user)
-- [Failure modes and mitigations](#failure-modes-and-mitigations)
-- [What this synthesis is NOT](#what-this-synthesis-is-not)
-
 ## Input
 
 - `agent_outputs` — dictionary keyed by technique name, each value is the markdown returned by that subagent (typically 300–800 words).

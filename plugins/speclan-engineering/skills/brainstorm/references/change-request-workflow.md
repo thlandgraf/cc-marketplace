@@ -1,73 +1,81 @@
 # Change Request Workflow
 
-How to file a Change Request (`CR-####`) when a brainstorm or HLRD session concludes that the **agreed text** of a **locked** Feature or Requirement (`in-development`, `under-test`, `released`) must change. The helper commands, the owner rules and the zone table are in `../../hlrd/references/entity-content.md` ("Working with the spec tree"); this file adds only what is specific to CRs.
-
-## Contents
-
-- [When this applies](#when-this-applies)
-- [The golden rule](#the-golden-rule)
-- [Placement](#placement)
-- [Creating the CR: render-new --write](#creating-the-cr-render-new---write)
-- [Body template](#body-template)
-- [Linking](#linking)
-- [Reporting to the user](#reporting-to-the-user)
-- [Common mistakes](#common-mistakes)
+How to file a Change Request (`CR-####`) when a brainstorm session concludes that a **locked** entity should be modified. Locked statuses — `in-development`, `under-test`, `released`, `deprecated` — cannot be edited directly; the only legal modification is a CR filed adjacent to the target.
 
 ## When this applies
 
-A CR is needed only when the locked spec's own body or criterion text must change: a criterion is reworded, described behaviour is altered or removed, or the spec text was wrong. Everything else on a locked spec needs no CR:
+Apply the CR workflow whenever Phase 2's edit-vs-CR rule flips an `action: modify` to `action: changeRequest` because the target is in a locked status. The user doesn't choose — the lifecycle decides.
 
-| The session wants to… | Do this instead |
-|---|---|
-| add new behaviour that extends the locked spec | a new `draft` child (requirement or sub-feature) under the locked feature; for a locked requirement, a sibling requirement under its feature. This is the recommended way to record extensions. |
-| change frontmatter (tags, goal links) | a direct frontmatter-only edit |
-| tick or set a checkbox marker | a direct edit, and only per the marker rules (an agent never sets `[x]` or `[!]`) |
-| fix a broken link or a typo that changes no meaning | a direct edit (content-neutral repair) |
-| fix a defect in the code | nothing in the spec: the spec stays, the code is fixed |
-
-No CRs on:
-
-- **unlocked specs** (`draft`, `review`, `approved`): edit them directly (`render-new` refuses with `PARENT_NOT_LOCKED`);
-- **Goals**: change them directly (goals are never locked);
-- **deprecated specs**: they are frozen. No edits and no CRs. Report it; propose reactivation or a new spec, and reactivate only on the user's explicit instruction.
+If the target is in an editable status (`draft`, `review`, `approved`), you should be editing the target directly and this document is **not** what you need — see the merge rules in `../../hlrd-authoring/references/entity-content.md`.
 
 ## The golden rule
 
-**Never change the agreed body text of a locked spec directly** — not "just a bit", not to add a comment or a "see CR-####" note. That text changes only when a CR is merged. Frontmatter, checkbox markers, content-neutral repairs and new draft children are not changes to the agreed text and need no CR.
+**Never edit the locked entity directly, even "just a bit", even to add a comment, even in frontmatter.** Every modification to a locked entity goes through a CR. The CR is the sole record of the proposed change until it's approved and merged.
 
-## Placement
+## CR directory location
 
-CRs live in a `change-requests/` directory next to the spec they change, as flat files `CR-####-slug.md`: under the feature's directory for a feature, under the requirement's directory for a requirement. **You don't compute the path**: `render-new` returns it.
+CRs live in a `change-requests/` directory **adjacent** to the entity they target. Defer to `speclan-format` for the canonical layout — it's authoritative. For quick reference:
 
-## Creating the CR: render-new --write
+- **CR against a goal:** CR file goes under `speclan/goals/change-requests/` (goals are flat files, so CRs live at the goals-level directory).
+- **CR against a feature:** `speclan/features/F-####-slug/change-requests/`
+- **CR against a child feature:** `speclan/features/F-####-parent/F-####-child/change-requests/`
+- **CR against a requirement:** `speclan/features/F-####/requirements/R-####-slug/change-requests/`
+- **Root-level CRs** (rare): `speclan/change-requests/`
 
-Never compose CR frontmatter or IDs by hand. Write the body (template below) with the Write tool to `speclan/.local/tmp/<slug>.body.md`, then run this as a Bash call of its own:
+**You do not compute these paths yourself.** Delegate to `speclan-format`'s "Creating New Specifications" procedure, which owns directory layout. This document describes the CR-specific parts of the procedure that `speclan-format` doesn't explicitly walk.
+
+## CR filename
+
+Flat file (no directory wrapper — unlike features and requirements): `CR-####-kebab-slug.md`.
+
+Slug is derived from a short description of the change, same rules as other entity slugs (delegated to `speclan-format`).
+
+## ID generation
+
+Delegate to the `speclan-id-generator` skill with `--type changeRequest`:
 
 ```bash
-node "<speclan plugin>/scripts/spec-frontmatter.mjs" render-new --write --root <speclan root> --type changeRequest \
-  --parent <locked F-#### or R-####> --change-type <type> --title '<title>' \
-  --owner <filer> --by claude-code/<model> --body <project>/speclan/.local/tmp/<slug>.body.md
+node "$SCRIPT" --type changeRequest --speclan-root speclan | jq -r '.data.ids[0]'
 ```
 
-`<speclan plugin>` is resolved as described in `entity-content.md` section 1. The helper writes the file and returns `{ok:true,data:{written:true,id,path}}`; don't write it again.
+Request the ID fresh for each CR — don't batch unless the brainstorm is filing multiple CRs in the same session, in which case batch with `--count N` to reduce collision-check overhead.
 
-**Notes:**
+## Frontmatter
 
-- **Owner:** whoever files the CR: the current user's `git config user.email` (ask if empty). Not the owner of the parent spec, and in an HLRD import not the source document's author.
-- **Status:** new CRs are `draft` (render-new writes that). Approving is a separate human step; never move a CR's status yourself.
-- **No `description` and no `changes` keys** on CRs, and no `--description`/`--source`: the body carries the change.
-- **Refusals:** `PARENT_NOT_LOCKED` (the target is unlocked: edit it directly), `PARENT_FROZEN` (deprecated: no CR), `INVALID_PARENT` (a goal or other non-F/R target).
-- **`--change-type`** describes the CR for readers; pick the narrowest match:
-  - `enhancement` — new behaviour that **changes** the agreed behaviour. A pure extension is not a CR: it is a draft child.
-  - `bugfix` — the spec text was wrong or contradictory and is corrected. A defect in the code is no reason for a CR.
-  - `breaking` — breaks behaviour that was promised (use sparingly; flag it to the user explicitly).
-  - `deprecation` — the CR retires its parent spec (the only way to retire a locked spec).
-  - `documentation` — explanatory text changes, the promised behaviour does not (purely content-neutral repairs need no CR at all).
-  - `artifact` — stages an artifact add or remove on a locked spec (SPECLAN's tools label the CRs they create for this; brainstorm rarely needs it).
+The canonical CR frontmatter schema is defined in `speclan-format`'s `references/entity-fields.md`. For brainstorm, fill these fields:
+
+```yaml
+---
+id: CR-####                         # from speclan-id-generator
+type: changeRequest
+title: <short change title>         # 3–8 words describing the proposed change
+status: pending                     # always `pending` for new CRs from brainstorm
+owner: <git user.email>             # the cached owner_value resolved in Phase 0 — see entity-content.md "Owner field resolution"
+created: <ISO-8601 timestamp>
+updated: <ISO-8601 timestamp>
+parentId: <locked-entity-id>        # e.g., F-5678 or R-0042
+parentType: <locked-entity-type>    # feature | requirement | goal
+changeType: <enhancement | bugfix | breaking | deprecation | documentation>
+description: <one-sentence summary of the change>
+changes: |
+  <2–4 paragraph narrative of what changes, why, and the expected impact.
+   This is a multiline YAML string — indentation matters.>
+---
+```
+
+**Field notes:**
+
+- **`status: pending`** is the correct starting state for a brainstorm-initiated CR. Never set `draft` or later — the lifecycle is `pending → draft → review → approved → in-development → under-test → merged | closed`.
+- **`changeType`** is constrained to the five values above. Pick the narrowest match:
+  - `enhancement` — adds capability (most common for brainstorm output)
+  - `bugfix` — corrects a defect
+  - `breaking` — breaks existing contracts (use sparingly; flag to user explicitly)
+  - `deprecation` — marks for removal
+  - `documentation` — clarifies existing spec without changing behavior
+- **`parentType`** must match the actual type of `parentId`. Validate before writing — a CR with `parentId: F-5678` and `parentType: requirement` is invalid and `speclan-format`'s validation rules will reject it.
+- **`description`** is a one-sentence summary; **`changes`** is the full narrative. Don't duplicate content across them.
 
 ## Body template
-
-Required: `# <CR Title>`, a section describing the change, and `## Acceptance Criteria` with the new and replacing criteria as `- [ ]` items.
 
 ```markdown
 # <CR Title>
@@ -78,41 +86,37 @@ Required: `# <CR Title>`, a section describing the change, and `## Acceptance Cr
 
 ## Rationale
 
-<Why is this change needed? What does the current agreed text get wrong or no longer fit? Cite the brainstorm context if helpful.>
+<Why is this change needed? What gap does it close, what problem does it solve, what does the current locked entity fail to handle? Cite the brainstorm context if helpful.>
 
 ## Proposed Changes
 
-<Bulleted list of concrete changes to the target's text. Use the target's vocabulary and section names, and name every existing criterion a new one replaces.>
+<Bulleted list of concrete changes to the target entity. Use the same vocabulary the target uses — if the target has an "Acceptance Criteria" section, your changes reference that section by name.>
 
-- <change 1, e.g. Acceptance criterion "<old criterion text>" is replaced by the first criterion below>
+- <change 1>
 - <change 2>
-
-## Acceptance Criteria
-
-- [ ] AC1: <replacing wording of an existing criterion>
-- [ ] AC2: <new criterion>
+- <change 3>
 
 ## Impact
 
-<What downstream specs or users does this affect? Any risk of regression?>
+<What downstream entities or users does this affect? Any tests or flows that would need updating? Any risk of regression?>
 
 ## Open Questions
 
-<One list item per point the reviewer should decide. Leave the whole section out if there is none; best settled before the CR is approved.>
+<Any open points the reviewer should decide. Leave empty if the CR is fully specified.>
 ```
 
 ### Style rules
 
-- **Don't repeat the target's content.** The CR describes *changes*, not the full new state. Reviewers read the CR alongside the locked target.
-- **Be specific about what changes.** "Improve validation" is not a change — "Criterion 3 of the sale requirement: the minimum age for a sale rises from 8 to 10 weeks" is a change.
-- **Acceptance criteria are the merge payload.** When the CR is merged, its criteria join the parent's list, replacing the ones "Proposed Changes" names. List every new or replacing criterion, as clean criterion text (its `AC<n>: ` label, numbered from AC1 within the CR, but no notes in the line, they would be merged with it); unchanged criteria stay out.
-- **WHAT, not HOW.** The change is described from the user's perspective (`entity-content.md` Rule 0); implementation notes belong in the Rationale or Impact at most, and never become criteria.
-- **Cite the brainstorm when helpful.** *"Discovered during brainstorm: sellers at pet expos frequently sell kittens below the new age limit."*
-- **Never pre-approve.** A CR from these pipelines is always `draft`.
+- **Don't repeat the target's content.** The CR describes *changes*, not the full new state. Reviewers read the CR alongside the locked target, so restating the target's text is noise.
+- **Be specific about what changes.** "Improve validation" is not a change — "Add microchipping check to the pre-sale validation step in R-0001's acceptance criterion #3" is a change.
+- **Cite the brainstorm when helpful.** If the CR came from a conversation that surfaced a specific edge case, mention it: *"Discovered during brainstorm: sellers at pet expos frequently have untracked microchip status."*
+- **Never pre-approve.** A CR from brainstorm is always `pending` — approving is a separate human step.
 
-## Linking
+## Bidirectional linking
 
-The CR's parent link (`parentId`/`x-speclan-parent-id`) is written by the helper, and the `change-requests/` directory ties the CR to its target. No edit of the target is needed. If the target has a "Change Requests" section in its body, don't add the new CR there: that would change the body.
+A CR does **not** require frontmatter edits on the locked target (that would be a direct edit, which is forbidden). The CR's `parentId` field is the only link, and the target entity is linked to its CRs structurally via the `change-requests/` subdirectory — `speclan-format` handles discovery.
+
+If the target has a dedicated "Change Requests" section in its body, **do not edit it** to add the new CR. Leave that for the approval / merge workflow. During brainstorm, the CR file's existence is the entire record.
 
 ## Reporting to the user
 
@@ -122,16 +126,14 @@ After filing each CR, report in this format:
 
 Example:
 
-> **Change Request filed:** `CR-0001` (`enhancement`) against `requirement R-0042` (`R-0042` is `released`, locked) → `speclan/features/F-5678-pet-sales/requirements/R-0042-age-check/change-requests/CR-0001-raise-minimum-sale.md`
+> **Change Request filed:** `CR-0001` (`enhancement`) against `feature F-5678` (`F-5678` is `released`, locked) → `speclan/features/F-5678-payments/change-requests/CR-0001-add-microchip-validation.md`
 
-This makes it obvious to the user that (a) the target wasn't touched, (b) a CR was created, and (c) the CR is in `draft` status awaiting review.
+This makes it obvious to the user that (a) the target wasn't touched, (b) a CR was created, and (c) the CR is in `pending` status awaiting review.
 
 ## Common mistakes
 
-1. **Filing a CR for an extension.** New behaviour that leaves the agreed text intact is a draft child, not an `enhancement` CR.
-2. **Adding a "see CR-####" note to the locked body.** That is a body change. The CR file's existence is enough.
-3. **Writing CR frontmatter by hand.** New CRs come from `render-new` and start as `draft`; never set a status or add `description`/`changes`.
-4. **A CR without `## Acceptance Criteria`.** Every CR lists its new and replacing criteria as `- [ ]` items.
-5. **Filing multiple CRs for one logical change.** One CR with several "Proposed Changes" items; split only when the changes are independently reviewable.
-6. **Passing the wrong parent.** `--parent` is the locked Feature or Requirement whose text changes; render-new derives the parent type from it.
-7. **Filing against a deprecated spec.** Frozen: no CR. Report it instead.
+1. **Editing the locked target to add a "see CR-####" comment.** Don't. The CR's existence in the adjacent `change-requests/` directory is enough. Any edit to the locked target, however small, violates the lifecycle contract.
+2. **Using `status: draft` for a new CR.** New CRs are always `pending`. `draft` is the next transition, decided by a human reviewer.
+3. **Filing multiple CRs for one logical change.** If the brainstorm concludes that a feature needs three changes that are all part of the same logical shift, file **one** CR with a multi-item "Proposed Changes" section. Split only when the changes are independently reviewable.
+4. **Computing the CR directory path manually.** Defer to `speclan-format`. Every time you write out a directory path in this skill, you're risking drift from the canonical layout.
+5. **Forgetting `parentType`.** `parentId: F-5678` alone is not enough — validation requires the matching `parentType: feature`.

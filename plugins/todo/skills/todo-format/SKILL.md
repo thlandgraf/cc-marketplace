@@ -1,10 +1,9 @@
 ---
-name: todo-format
+name: Todo Format
 description: >-
   Knowledge about the todo task file format and workflow.
   Use this skill when working with files in todo/open/, todo/wip/, or todo/done/ directories.
-metadata:
-  version: "0.1.0"
+version: 0.1.0
 ---
 
 # Todo Format Knowledge
@@ -73,7 +72,7 @@ Status in file header must match the directory location.
 |-------|--------|---------|
 | Status | open/wip/done | `wip` |
 | Priority | high/medium/low | `high` |
-| Assignee | name or "unassigned" | `Jane Doe` |
+| Assignee | name or "unassigned" | `Thomas Landgraf` |
 | Created | YYYY-MM-DD | `2026-01-21` |
 | Started | YYYY-MM-DD HH:MM | `2026-01-21 14:30` |
 | Completed | YYYY-MM-DD HH:MM | `2026-01-21 18:45` |
@@ -108,7 +107,7 @@ Reference other tasks by ID only (no paths):
 **Result:** In progress / Success / Failed
 
 ### 2026-01-21 18:45
-**Completed** by Jane Doe
+**Completed** by Thomas Landgraf
 **Summary:** Brief summary of accomplishment
 ```
 

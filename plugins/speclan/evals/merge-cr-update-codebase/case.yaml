@@ -1,4 +1,0 @@
-schema_version: "1.1"
-name: merge-cr-update-codebase
-context:
-  scaffold_script: scaffold.sh

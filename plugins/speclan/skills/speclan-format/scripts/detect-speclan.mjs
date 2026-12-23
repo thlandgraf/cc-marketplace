@@ -1,33 +1,63 @@
 #!/usr/bin/env node
 // Detect SPECLAN directory in a project
 //
-// Usage: node detect-speclan.mjs [--state] [start_directory]
+// Usage: node detect-speclan.mjs [start_directory]
 //   Prints the speclan directory path to stdout, exits 1 if not found.
-//   --state  print the tree's format verdict instead (one JSON line, the
-//            SPECLAN extension's own detection): state is speclan | okf |
-//            empty | half-migrated | update-required.
 //
 // Shell usage: SPECLAN_ROOT=$(node detect-speclan.mjs)
-//
-// Searches speclan, specs/speclan, .speclan and .specs/speclan from the start
-// directory up to the filesystem root. A directory counts as a spec root when
-// it has goals/ or features/, or the OKF marker index.md (a new OKF tree may
-// have nothing else yet). Symlinked roots are followed.
 
-import { findSpeclanRoot, treeState } from "../../../scripts/lib/spec-tree.mjs";
+import { statSync } from "node:fs";
+import { resolve, join, dirname } from "node:path";
 
-const args = process.argv.slice(2);
-const wantState = args.includes("--state");
-const start = args.find((a) => a !== "--state") || ".";
+function isDir(path) {
+  // statSync follows symlinks, so a repo-root "speclan" symlink
+  // pointing into a spec submodule like .specs/speclan works too.
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
 
-const result = findSpeclanRoot(start);
-if (!result) {
+function detectSpeclan(startDir) {
+  let current;
+  try {
+    current = resolve(startDir);
+  } catch {
+    return null;
+  }
+  if (!isDir(current)) return null;
+
+  // Common speclan directory names. Entries may be symlinks — isDir follows
+  // them, so both plain and spec-submodule layouts work.
+  const speclanDirs = ["speclan", "specs/speclan", ".speclan", ".specs/speclan"];
+
+  // Search from start directory up to root
+  while (true) {
+    for (const dir of speclanDirs) {
+      const candidate = join(current, dir);
+      // Confirm via core entity directories. A speclan dir always has
+      // features/ and/or goals/ at the top level; requirements/ never
+      // appears there (requirements nest under features), and young
+      // projects may not have goals/ yet — so one core marker suffices.
+      if (
+        isDir(candidate) &&
+        (isDir(join(candidate, "features")) || isDir(join(candidate, "goals")))
+      ) {
+        return candidate;
+      }
+    }
+    const parent = dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return null;
+}
+
+const result = detectSpeclan(process.argv[2] || ".");
+if (result) {
+  process.stdout.write(`${result}\n`);
+} else {
   process.stderr.write("No SPECLAN directory found\n");
   process.exit(1);
 }
-if (wantState) {
-  const res = treeState(result);
-  process.stdout.write(JSON.stringify(res) + "\n");
-  process.exit(res.ok ? 0 : 1);
-}
-process.stdout.write(`${result}\n`);

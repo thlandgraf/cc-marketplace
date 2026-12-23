@@ -12,7 +12,6 @@
 
 import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import { basename, join } from "node:path";
-import { treeState, readMany, lifecycleOf } from "../../../scripts/lib/spec-tree.mjs";
 
 const DEFAULT_SPECLAN_DIR = "./speclan";
 
@@ -29,11 +28,6 @@ Options:
   -i, --filter-id ID           Filter by entity ID (e.g., F-1234, R-5678)
   -p, --parent ID              Filter by parent ID (e.g., F-1234)
   -f, --full                   Include title and status in output (reads frontmatter)
-      --include-finished       Also list finished change requests (status released
-                               = merged, or deprecated = abandoned; legacy trees:
-                               also those under _archived/). Hidden by default.
-                               --filter-status released|deprecated and
-                               --filter-id imply it.
   -h, --help                   Show this help
 
 Arguments:
@@ -49,7 +43,6 @@ Examples:
   query.mjs --type requirement --parent F-1049
   query.mjs --type feature --filter-id F-1234 --full
   query.mjs --type all ./speclan
-  query.mjs --type change-request --include-finished --full
 `;
 
 function usage() {
@@ -63,7 +56,6 @@ let filterStatus = "";
 let filterId = "";
 let parentId = "";
 let fullMode = false;
-let includeFinished = false;
 let speclanDir = "";
 
 function parseArgs(argv) {
@@ -97,9 +89,6 @@ function parseArgs(argv) {
       case "-f":
       case "--full":
         fullMode = true;
-        break;
-      case "--include-finished":
-        includeFinished = true;
         break;
       case "-h":
       case "--help":
@@ -239,33 +228,6 @@ function hasParent(file, pid) {
   return lines.some((line) => direct.includes(line));
 }
 
-// OKF trees: the same parent test on the product's decoded record (canonical
-// keys) instead of raw lines — x-speclan-parent-id, x-speclan-goals and the
-// other lists decode to parentId, goals, …; unprefixed keys such as `feature`
-// are kept as they are.
-function hasParentDecoded(file, rec, pid) {
-  if (file.includes(`/${pid}-`)) return true;
-  const d = rec?.decoded;
-  if (!d) return false;
-  if (d.parentId === pid || d.feature === pid || d.requirement === pid) return true;
-  return ["goals", "features", "requirements", "contributors"].some((k) => Array.isArray(d[k]) && d[k].includes(pid));
-}
-
-// Finished change requests (change-requests.md, Archive): merged = released,
-// abandoned = deprecated; the retired legacy merged/closed mean the same.
-// Tools hide them by default, in both formats (an OKF CR never moves to
-// _archived/, so only its status tells it is finished).
-const FINISHED_CR_STATUSES = new Set(["released", "deprecated", "merged", "closed"]);
-// Set in main(): whether finished CRs are hidden, and whether the tree's
-// format could be read (if not, CR status cannot be trusted and nothing is hidden).
-let hideFinished = true;
-let formatKnown = true;
-
-// Set in main(): true when the tree is OKF, so frontmatter is read through the
-// product's decoder in one batch. Legacy trees keep the line-based reads, so
-// their output stays byte-identical.
-let okfMode = false;
-
 // Build a JSON entry for an entity (key order: id, slug, type, path, title, status)
 function buildEntry(id, slug, etype, path, title, status) {
   const entry = { id, slug, type: etype, path };
@@ -290,28 +252,11 @@ function querySingleType(etype, sdir) {
 
   const files = findFiles(searchPath, config.pattern).sort();
   const needsFrontmatter = fullMode || filterStatus !== "" || parentId !== "";
-  const isCr = etype === "change-request";
-  // Finished CRs are filtered by status even for a plain listing; the status
-  // only appears in the output when a frontmatter flag asked for it.
-  const filterFinished = isCr && hideFinished && formatKnown;
-  const needsStatus = needsFrontmatter || filterFinished;
-  // Legacy finished CRs sit in change-requests/_archived/; listed only on request.
-  const skipped = (f) => f.includes("/templates/") || (f.includes("/_archived/") && !(isCr && !hideFinished));
   const entries = [];
 
-  let records = null;
-  if (okfMode && needsStatus) {
-    const wanted = files.filter((f) => {
-      if (skipped(f)) return false;
-      const p = parseFilename(f);
-      return p && (!filterId || p.id === filterId);
-    });
-    records = readMany(wanted);
-  }
-
   for (const file of files) {
-    // Skip template and archived files (archived CRs: see --include-finished)
-    if (skipped(file)) continue;
+    // Skip template and archived files
+    if (file.includes("/templates/") || file.includes("/_archived/")) continue;
 
     const parsed = parseFilename(file);
     if (!parsed) continue;
@@ -322,24 +267,15 @@ function querySingleType(etype, sdir) {
 
     let title = "";
     let status = "";
-    if (needsStatus && records) {
-      const rec = records.get(file);
-      status = lifecycleOf(rec);
-
-      if (filterFinished && FINISHED_CR_STATUSES.has(status)) continue;
-      if (filterStatus && status !== filterStatus) continue;
-      if (parentId && !hasParentDecoded(file, rec, parentId)) continue;
-      if (fullMode) title = rec?.decoded?.title ?? "";
-    } else if (needsStatus) {
+    if (needsFrontmatter) {
       status = getFrontmatterField(file, "status");
 
-      if (filterFinished && FINISHED_CR_STATUSES.has(status)) continue;
       if (filterStatus && status !== filterStatus) continue;
       if (parentId && !hasParent(file, parentId)) continue;
       if (fullMode) title = getFrontmatterField(file, "title");
     }
 
-    entries.push(buildEntry(id, slug, etype, file, title, needsFrontmatter ? status : ""));
+    entries.push(buildEntry(id, slug, etype, file, title, status));
   }
 
   return entries;
@@ -359,42 +295,6 @@ function main() {
   if (!existsSync(speclanDir) || !statSync(speclanDir).isDirectory()) {
     process.stderr.write(`ERROR: Speclan directory not found: ${speclanDir}\n`);
     process.exit(1);
-  }
-
-  // Listing by ID is name-derived and works in every format. Frontmatter
-  // reads (--full, --filter-status, --parent) depend on the tree's format:
-  // legacy trees use the line-based reads below, OKF trees the product's
-  // decoder (status = the lifecycle in x-speclan-status, never the derived
-  // `status`). Half-migrated / update-required trees are still listed, with a
-  // warning, because their frontmatter is not reliable in either reading.
-  // Asking for a finished status by name, or for one ID, lists finished CRs.
-  hideFinished = !includeFinished && !FINISHED_CR_STATUSES.has(filterStatus) && filterId === "";
-  const frontmatterFlags = fullMode || filterStatus !== "" || parentId !== "";
-  const crListing = hideFinished && (entityType === "change-request" || entityType === "all");
-  if (!frontmatterFlags && crListing) {
-    // A plain listing needs the format only to hide finished CRs. If it
-    // cannot be read, list every CR (with a warning) instead of failing.
-    const st = treeState(speclanDir);
-    if (!st.ok) {
-      formatKnown = false;
-      process.stderr.write(`WARNING: cannot determine the spec tree format (${st.error}: ${st.message}); finished change requests are not hidden.\n`);
-    } else if (st.data.state === "okf") okfMode = true;
-  }
-  if (frontmatterFlags) {
-    const st = treeState(speclanDir);
-    if (!st.ok) {
-      // Fail closed: reading an OKF tree with the legacy line reader would
-      // silently report the derived status as the lifecycle.
-      process.stderr.write(`ERROR: cannot determine the spec tree format (${st.error}: ${st.message}); frontmatter reads need it.\n`);
-      process.exit(1);
-    }
-    if (st.data.state === "okf") okfMode = true;
-    else if ((st.data.state === "half-migrated" || st.data.state === "update-required")) {
-      process.stderr.write(
-        `WARNING: the spec tree is in state "${st.data.state}"${st.data.halfMigratedReason ? ` (${st.data.halfMigratedReason})` : ""}. ` +
-          `Frontmatter values (status, title, parent links) may be wrong for some files.\n`
-      );
-    }
   }
 
   const entries = queryEntities(entityType, speclanDir);

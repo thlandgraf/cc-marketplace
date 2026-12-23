@@ -1,19 +1,7 @@
 ---
-name: brainstorm-plus
-description: >-
-  Brainstorms one idea with 3 to 5 parallel subagents, each using a different
-  technique (SCAMPER, Reverse, First Principles, Six Hats, …), then combines the
-  results into a few strong threads and SPECLAN specs. Use when the user asks
-  for a "deep", "thorough" or "multi-angle" brainstorm, or is stuck. Costs more
-  than brainstorm; not for quick ideas or a finished requirements document.
-argument-hint: "[--techniques=<csv>] [rough thought]"
-allowed-tools:
-  - Read
-  - Glob
-  - Grep
-  - Agent
-metadata:
-  version: "0.1.0"
+name: speclan-engineering:brainstorm-plus
+description: Use this skill for high-effort brainstorming sessions that spawn multiple parallel subagents — each applying a distinct ideation technique (SCAMPER, Crazy 8s, Reverse, First Principles, Analogy, Six Hats, Constraint-Based, Random Input) — then synthesizes the results into strong threads the user can drill into before crafting SPECLAN specs. Triggers when the user says "deep brainstorm", "brainstorm plus", "multi-angle brainstorm", "throw everything at this", "I want a thorough exploration", "parallel brainstorm", "give me more ideas", "I'm stuck — explore harder", or invokes `/speclan-engineering:brainstorm-plus`. Use this when a rough thought deserves more effort than single-agent brainstorming — gnarly architectural decisions, ambiguous product directions, or stuck ideation. Do NOT use this skill when the user has a finished PRD (use `/speclan-engineering:hlrd`), wants a quick brainstorm (use `/speclan-engineering:brainstorm`), or is asking about existing specs (use `/speclan:ask`).
+version: 0.1.0
 ---
 
 # SPECLAN Brainstorm Plus Pipeline
@@ -49,14 +37,14 @@ Phase 9  → Summary                  (REUSE brainstorm Phase 6 + technique cont
 
 ## Prerequisites
 
-1. **`speclan` plugin loaded, with its helper scripts** — `speclan-format`, `speclan-query`, and `<speclan plugin>/scripts/spec-frontmatter.mjs`. Same as `/brainstorm`.
+1. **`speclan` plugin loaded** — `speclan-format`, `speclan-id-generator`, `speclan-query`. Same as `/brainstorm`.
 2. **`Agent` tool available** — if the harness doesn't expose parallel subagent dispatch, fall back to recommending `/speclan-engineering:brainstorm` and stop.
 3. **`speclan/` directory exists or will be created** — same handling as `/brainstorm`.
-4. **One shared procedure** — reading status, the owner, `render-new`, editing by zone and status changes are defined once in `${CLAUDE_PLUGIN_ROOT}/skills/hlrd/references/entity-content.md` ("Working with the spec tree"), with the shared body templates.
+4. **File creation delegation** — every spec goes through `speclan-format`'s "Creating New Specifications" procedure. Shared body templates live in `${CLAUDE_PLUGIN_ROOT}/../hlrd-authoring/references/entity-content.md`.
 
 ## Phase 0 — Grounding
 
-**Delegate to `/brainstorm` skill's Phase 0.** Load `${CLAUDE_PLUGIN_ROOT}/skills/brainstorm/SKILL.md` and `${CLAUDE_PLUGIN_ROOT}/skills/brainstorm/references/grounding.md`. Follow the procedure exactly: resolve the thought, detect the speclan tree and its format, build lightweight context, **resolve the `owner_value` from `git config user.email` and cache it** (brainstorm Phase 0 Step 2.5), anchor via explicit IDs or noun Grep (status and zone through the helper), classify into one of the seven types, present the interpretation, handle `not-speclan` exit and deprecated anchors.
+**Delegate to `/brainstorm` skill's Phase 0.** Load `${CLAUDE_PLUGIN_ROOT}/../brainstorm/SKILL.md` and `${CLAUDE_PLUGIN_ROOT}/../brainstorm/references/grounding.md`. Follow the procedure exactly: resolve the thought, detect speclan directory, build lightweight context, **resolve the `owner_value` from `git config user.email` and cache it** (brainstorm Phase 0 Step 2.5), anchor via explicit IDs or noun Grep, classify into one of the seven types, present the interpretation, handle `not-speclan` exit.
 
 **One difference at argument resolution**: before treating `$ARGUMENTS` as the thought, strip the `--techniques=<csv>` flag if present. See Phase 1 Step 1 for flag parsing — it runs before grounding Step 1 so the thought passed to grounding is the pure text.
 
@@ -66,7 +54,7 @@ State captured from Phase 0 for downstream phases:
 - `classification` — one of the seven classes from `grounding.md`
 - `anchor` — the anchor entity details or `null`
 - `project_summary` — 1-sentence description of the project's vision/mission
-- `owner_value` — the resolved git user email, passed as `--owner` to every spec and CR this pipeline creates (modified specs keep their owner)
+- `owner_value` — the resolved git user email used as the `owner` field on every spec this pipeline creates or modifies
 
 If classification is `not-speclan`, exit the pipeline (same as `/brainstorm`).
 
@@ -230,21 +218,21 @@ Everything else in the loop is unchanged: `AskUserQuestion` commitment gate, fre
 
 ## Phase 5 — Spec Shaping
 
-**Delegate to `/brainstorm` skill's Phase 2 verbatim.** Enumerate entities, apply the zone rule (unlocked → edit; locked → draft child for new behaviour, CR only for changed agreed text; deprecated → skip), present plan, refine sub-loop.
+**Delegate to `/brainstorm` skill's Phase 2 verbatim.** Enumerate entities, apply edit-vs-CR rule, present plan, refine sub-loop.
 
 ## Phase 6 — Quality Clarification
 
-**Delegate to `/brainstorm` skill's Phase 3 verbatim.** ≤1 question per entity, hard cap 3 total. This includes the silent user-centricity reframe — brainstorm-plus sessions are especially prone to implementation-language drift because the subagent techniques (First Principles, Constraint-Based) naturally surface architectural ideas. The spec must still land in user-centric language; outward interfaces and constraints the user prescribed stay in (Rule 0 in `entity-content.md`).
+**Delegate to `/brainstorm` skill's Phase 3 verbatim.** ≤1 question per entity, hard cap 3 total. This includes the silent user-centricity reframe — brainstorm-plus sessions are especially prone to implementation-language drift because the subagent techniques (First Principles, Constraint-Based) naturally surface architectural ideas. The spec must still land in user-centric language.
 
 ## Phase 7 — Creation
 
-**Delegate to `/brainstorm` skill's Phase 4 verbatim.** Files are created with `render-new --write` (shared `hlrd/references/entity-content.md`, which also holds the body templates); CRs follow `brainstorm/references/change-request-workflow.md`.
+**Delegate to `/brainstorm` skill's Phase 4 verbatim.** File creation goes through `speclan-format`'s creation procedure; body templates from the shared `hlrd-authoring/references/entity-content.md`; CRs follow `brainstorm/references/change-request-workflow.md`.
 
 ## Phase 8 — Cross-Referencing
 
 **Delegate to `/brainstorm` skill's Phase 5 verbatim.** Every entity touched in Phase 7 gets inline markdown cross-references woven into its existing prose, features get bidirectional goal contributions, and the post-creation validation step enforces the inline-only rule by scanning for forbidden `## Related` / `## References` / `## See Also` / `## Links` sections.
 
-This phase is mandatory and applies the **same canonical contract** as `/hlrd` and `/brainstorm` — see `../hlrd/references/cross-referencing.md`.
+This phase is mandatory and applies the **same canonical contract** as `/hlrd` and `/brainstorm` — see `../hlrd-authoring/references/cross-referencing.md`.
 
 ## Phase 9 — Summary
 
@@ -269,15 +257,16 @@ Inherits all error-handling rules from `/brainstorm`. Additional rules specific 
 - `references/synthesis.md` — Parsing strategy for free-form agent markdown, clustering rules, thread-strength heuristic.
 - `../brainstorm/SKILL.md` — Phases 0 (Grounding), 1 (Exploration Loop, used as Phase 4), 2 (Spec Shaping), 3 (Quality Clarification), 4 (Creation), 5 (Cross-Referencing), 6 (Summary).
 - `../brainstorm/references/grounding.md` — Classification taxonomy used by Phase 0.
-- `../brainstorm/references/change-request-workflow.md` — CR creation when the agreed text of a locked F/R must change.
-- `../hlrd/references/entity-content.md` — Shared: working with the spec tree (helper, status and zone, owner, `render-new`, editing by zone), body templates and merge rules.
-- `../hlrd/references/cross-referencing.md` — **Shared** canonical cross-referencing contract used by Phase 8 (inline-only rule, validation, relative paths, goal contributions).
+- `../brainstorm/references/change-request-workflow.md` — CR creation for locked entities.
+- `../hlrd-authoring/references/entity-content.md` — Shared body templates and merge rules.
+- `../hlrd-authoring/references/cross-referencing.md` — **Shared** canonical cross-referencing contract used by Phase 8 (inline-only rule, validation, relative paths, goal contributions).
 
 ## Related skills
 
 Same as `/brainstorm`:
 
-- `speclan-format` — format rules for both tree formats, and the helper `scripts/spec-frontmatter.mjs` that mints IDs and writes all frontmatter.
+- `speclan-format` — creation procedure, canonical structure.
+- `speclan-id-generator` — ID generation.
 - `speclan-query` — entity enumeration and filtering.
 
 Never duplicate logic from those skills — always delegate.

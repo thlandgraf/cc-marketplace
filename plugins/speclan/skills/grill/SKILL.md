@@ -1,23 +1,17 @@
 ---
-name: grill
+name: SPECLAN Grill
 description: >-
-  Stress-tests SPECLAN specifications in a one-question-at-a-time interview that
-  removes ambiguities, settles contradictions (spec against spec, spec against
-  code) and closes definition gaps before approval. Use when the user asks to
-  "grill me", "challenge this feature", "poke holes in the spec", "resolve
-  ambiguities", "clarify open questions", "work through the TBDs", or wants to
-  sharpen a goal, feature or requirement.
-argument-hint: "[entity ID or topic] [--language <lang>]"
-allowed-tools:
-  - Read
-  - Glob
-  - Grep
-  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/speclan-format/scripts/detect-speclan.mjs" *)
-  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/speclan-query/scripts/query.mjs" *)
-  - Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-frontmatter.mjs" read *)
-  - Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-frontmatter.mjs" read-many *)
-metadata:
-  version: "0.1.9"
+  Grilling session that stress-tests SPECLAN specifications through a relentless
+  one-question-at-a-time interview. Its core duties: reduce ambiguities, clarify
+  contradictions (spec vs spec, spec vs code), and close definition gaps —
+  undefined terms, vague language, missing edge cases — before specs get
+  approved. Use when the user asks to "grill me", "grill the spec", "challenge
+  this feature", "stress-test the requirements", "poke holes in the spec",
+  "resolve ambiguities", "find contradictions", "clarify open questions",
+  "work through the TBDs", "interview me about a spec", "review spec quality",
+  or wants to sharpen a Goal/Feature/Requirement (G-###, F-####, R-####)
+  before approval — even if they never say the word "grill".
+version: 0.1.9
 ---
 
 # SPECLAN Grill
@@ -66,8 +60,6 @@ This sets `$SPECLAN_ROOT`. If no speclan root is found, inform the user that no 
   node "${CLAUDE_PLUGIN_ROOT}/skills/speclan-query/scripts/query.mjs" \
     --type all --filter-id F-1049 --full "$SPECLAN_ROOT"
   ```
-
-- **A topic** (e.g. `export pipeline`) — locate the matching spec by exploring `$SPECLAN_ROOT` and confirm it with the user.
 
 - **No ID, but the session already has a topic** — if the conversation has been about a particular feature or area, locate the matching spec by exploring `$SPECLAN_ROOT` (query script plus grep over titles and slugs), then confirm the match with the user before starting: "You've been working on the export pipeline — shall I grill you on F-1203 Export Pipeline?"
 
@@ -137,7 +129,7 @@ When the user states how something works or should work, check whether existing 
 
 ### Clear the spec's own open questions
 
-Open questions written into a spec are the author asking to be grilled — they outrank anything you infer yourself, so handle them first. For each one, bring it to the user with a recommended answer like any other question. When it is resolved and the user applies the decision, **replace the question in the spec with the answer**, stated as ordinary spec text where it belongs, never as question plus answer: the marker or list item goes in the same edit, and an emptied `## Open Questions` section with it (`speclan-format` → `references/spec-rules.md → When a question is answered`) — an answered question left standing as `TBD` misleads every future reader into reopening it. If it is only partly answered, reduce the question to what is still open. If the user cannot answer yet, leave the question in place but sharpen it: record what was discussed, what the options are, and what information is missing to decide — and log it in the open-questions backlog (see "The Open-Questions Backlog" below) so the next session picks it up.
+Open questions written into a spec are the author asking to be grilled — they outrank anything you infer yourself, so handle them first. For each one, bring it to the user with a recommended answer like any other question. When it is resolved and the user applies the decision, **replace the question in the spec with the answer** — an answered question left standing as `TBD` misleads every future reader into reopening it. If the user cannot answer yet, leave the question in place but sharpen it: record what was discussed, what the options are, and what information is missing to decide — and log it in the open-questions backlog (see "The Open-Questions Backlog" below) so the next session picks it up.
 
 ### Test acceptance-criteria completeness
 
@@ -149,12 +141,12 @@ When a question is resolved, do not silently edit the spec and do not let the de
 
 When the user chooses to apply:
 
-- **Editable specs** (`draft`, `review`, `approved`) — edit the body directly (keep a copy of the text first). Follow the `speclan-format` skill: keep the H1 matching the `title`, preserve all frontmatter, keep the `AC<n>: ` labels of existing criteria and give a new one the highest number + 1 (`references/spec-rules.md` → Labels). Afterwards, in an OKF tree run `spec-frontmatter.mjs stamp-generated <file> --previous <copy> --by "claude-code/<model>"` (it sets `generated` and `x-speclan-updated`); in a legacy tree set `updated:` to today's date (`YYYY-MM-DD`) when the wording changed. Never change a status while grilling.
-- **Locked specs** (`in-development`, `under-test`, `released`) — never edit the body directly; the `guard-locked-specs` hook will block it, and rightly so. If the finding only *adds* behaviour, offer a new `draft` child requirement or sub-feature under it instead (no CR). If the agreed text itself must change, offer a Change Request: `spec-frontmatter.mjs render-new --type changeRequest --parent <ID> --change-type <type> --title '…' --owner "$(git config user.email)" --by "claude-code/<model>"` with a body of `# Title`, a `## Change` section (the agreed text and what replaces it) and `## Acceptance Criteria` holding the new and replacing criteria (`speclan-format` → `references/writing-guide.md` → Writing Change Requests), written with `--write` and a `--body` file (`speclan-format` → Filing a Change Request).
+- **Editable specs** (`draft`, `review`, `approved`) — edit the file directly. Follow the rules from the `speclan-format` skill: keep the H1 matching the `title` field, update the `updated:` timestamp, preserve all frontmatter fields.
+- **Locked specs** (`in-development`, `under-test`, `released`) — never edit directly; the `guard-locked-specs` hook will block it, and rightly so. Offer to file a Change Request instead, created per the `speclan-format` layout (`{parent}/change-requests/CR-####-slug.md`).
 - **The finding touches both an editable and a locked spec** (e.g. a draft requirement contradicts a released one) — prefer resolving it in the editable spec, *if that resolution is meaningful*. A locked spec describes work in flight or shipped reality, and a Change Request carries real process cost; aligning the draft with reality is usually the cheaper and correct fix. But don't contort an editable spec just to dodge a CR: when the grilling established that the locked spec itself is wrong — reality must change — the CR is the honest outcome. Recommend the direction, and let the user decide.
-- **A missing requirement was revealed** — offer to create it as a new `draft` requirement under the feature (`render-new --type requirement --parent <F-####>`), with `# Title` and `## Acceptance Criteria` (at least one criterion, labelled `- [ ] AC1: …`). If `speclan/templates/requirements/` (or `features/`, `goals/` for those types) holds a fitting template, write the body in its sections and pass `--template <file>` with it.
+- **A missing requirement was revealed** — offer to create it as a new `draft` requirement under the feature.
 
-**New entities and IDs:** whenever grilling creates a new SPECLAN entity of any kind — Change Request, Requirement, Feature, Goal — create it with the frontmatter helper (`${CLAUDE_PLUGIN_ROOT}/scripts/spec-frontmatter.mjs render-new`, see `speclan-format` → Creating a Spec). It mints the ID collision-free and writes the tree's own format (legacy or OKF). Never invent an ID, count up from the highest existing one, or copy-and-modify another spec's ID, and never write frontmatter by hand. In OKF trees run `index-rebuild` after creating entities.
+**Minting IDs:** whenever grilling creates a new SPECLAN entity of any kind — Change Request, Requirement, Feature, Goal — the ID MUST come from the `speclan-id-generator` skill (invoke it as `/speclan:speclan-id-generator`). Never invent an ID, count up from the highest existing one, or copy-and-modify another spec's ID: hand-rolled IDs collide silently across branches and sessions, and since the filename is the source of truth in SPECLAN, a collision corrupts two specs at once. The generator is the single authority for collision-free IDs.
 
 ### Write inferred relationships as inline links
 
@@ -224,5 +216,5 @@ This skill builds on:
 
 - **`speclan-format`** (`${CLAUDE_PLUGIN_ROOT}/skills/speclan-format/SKILL.md`) — file structure, status lifecycle, edit constraints, frontmatter fields
 - **`speclan-query`** (`${CLAUDE_PLUGIN_ROOT}/skills/speclan-query/SKILL.md`) — entity discovery and filtering via `scripts/query.mjs`
-- **`speclan-format`** → "Render the file with the frontmatter helper" — `render-new` is the sole source of IDs and frontmatter for every new entity grill creates
+- **`speclan-id-generator`** (`${CLAUDE_PLUGIN_ROOT}/skills/speclan-id-generator/SKILL.md`) — the mandatory, sole source of IDs for every entity grill creates (invoke as `/speclan:speclan-id-generator`)
 - **`ask`** (`${CLAUDE_PLUGIN_ROOT}/skills/ask/SKILL.md`) — the context-gathering procedure (`references/context-gathering.md`) for building the picture around an entity

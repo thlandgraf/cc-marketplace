@@ -1,6 +1,6 @@
 {
   "name": "todo",
-  "version": "0.2.0",
+  "version": "0.1.1",
   "description": "Filesystem-based task management with git integration - track tasks through open/wip/done lifecycle",
   "author": {
     "name": "Thomas Landgraf",
@@ -14,5 +14,6 @@
     "git",
     "workflow"
   ],
-  "repository": "https://github.com/thlandgraf/cc-marketplace"
+  "commands": "./commands/",
+  "skills": "./skills/"
 }

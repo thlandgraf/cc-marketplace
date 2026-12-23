@@ -1,5 +1,5 @@
 {
-  "description": "SPECLAN plugin hooks: context and format detection, spec write guard",
+  "description": "SPECLAN plugin hooks for context detection and skill injection",
   "hooks": {
     "SessionStart": [
       {
@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/detect-context.mjs\"",
+            "command": "node $CLAUDE_PLUGIN_ROOT/hooks/scripts/detect-context.mjs",
             "timeout": 10
           }
         ]
@@ -15,52 +15,12 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Write",
+        "matcher": "Write|Edit",
         "hooks": [
           {
             "type": "command",
-            "if": "Write(**/speclan/**)",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/guard-locked-specs.mjs\"",
-            "timeout": 30,
-            "onFailure": "block"
-          },
-          {
-            "type": "command",
-            "if": "Write(**/.speclan/**)",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/guard-locked-specs.mjs\"",
-            "timeout": 30,
-            "onFailure": "block"
-          }
-        ]
-      },
-      {
-        "matcher": "Edit",
-        "hooks": [
-          {
-            "type": "command",
-            "if": "Edit(**/speclan/**)",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/guard-locked-specs.mjs\"",
-            "timeout": 30,
-            "onFailure": "block"
-          },
-          {
-            "type": "command",
-            "if": "Edit(**/.speclan/**)",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/guard-locked-specs.mjs\"",
-            "timeout": 30,
-            "onFailure": "block"
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/check-state-after-bash.mjs\"",
-            "timeout": 10
+            "command": "node $CLAUDE_PLUGIN_ROOT/hooks/scripts/guard-locked-specs.mjs",
+            "timeout": 5
           }
         ]
       }

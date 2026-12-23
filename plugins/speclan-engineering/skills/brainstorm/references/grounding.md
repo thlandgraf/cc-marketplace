@@ -4,21 +4,9 @@ Grounding is the difference between a brainstorm that produces sharp specs and o
 
 This document covers: (1) the classification taxonomy, (2) the anchoring procedure, (3) how to present the interpretation, (4) how to handle the `not-speclan` exit.
 
-## Contents
-
-- [The seven classifications](#the-seven-classifications)
-- [Deprecated anchors](#deprecated-anchors)
-- [Anchoring procedure](#anchoring-procedure)
-- [Presenting the interpretation](#presenting-the-interpretation)
-- [Handling `not-speclan`](#handling-not-speclan)
-
 ## The seven classifications
 
 Every thought maps to exactly one of these seven classes. Pick the **narrowest** class that fits — if a thought could be a `feature-extension` or a `new-feature`, prefer the extension when an editable parent exists.
-
-**Requirements before sub-features.** When the gap is 1–3 testable obligations beside an existing feature, locked or not, prefer `new-requirement` under that feature over a new sub-feature. Choose a sub-feature only for a capability with its own user story and several requirements of its own. Its title names what is new and never repeats an existing capability's name (beside an existing "Appointment Booking", grooming extras become "Grooming Add-Ons and Preferences", not "Grooming Appointment Booking").
-
-The class depends on the anchor's **zone** (unlocked `draft | review | approved`, locked `in-development | under-test | released`, frozen `deprecated`), read with the helper (see "Anchoring procedure"). In short: unlocked anchors are edited directly; a locked anchor gets new behaviour as a new draft child and a Change Request only when its agreed text must change; a deprecated anchor gets nothing (see "Deprecated anchors").
 
 ### 1. `new-goal`
 
@@ -53,18 +41,16 @@ The thought describes **adding to or changing** an existing feature that's in an
 
 **Example:** *"F-1234 should also handle team invitations"* (F-1234 is `draft`) → feature-extension.
 
-If the anchor feature is **locked**, the same thought is a `new-requirement` under it (a `new-feature` sub-feature only when the rule above allows one), created as `draft`, with no Change Request: the lock protects the feature's own text, not the tree beneath it. *"F-1234 should also handle team invitations"* (F-1234 is `released`) → new-requirement under F-1234.
-
 ### 4. `new-requirement`
 
 The thought is a **specific testable obligation** that belongs under a specific feature.
 
 **Signals:**
 - Language about what must be true, what must happen, pass/fail criteria
-- Anchors to a feature (new-requirement cannot be orphaned); the feature may be unlocked or locked, never deprecated
+- Anchors to a feature (new-requirement cannot be orphaned)
 - Narrow in scope — one thing the system must do
 
-**Example:** *"authentication should lock accounts after 5 failed attempts"* (anchor: F-1100 Auth, `draft` or `released`) → new-requirement.
+**Example:** *"authentication should lock accounts after 5 failed attempts"* (anchor: F-1100 Auth, `draft`) → new-requirement.
 
 ### 5. `requirement-modification`
 
@@ -77,20 +63,16 @@ The thought modifies an existing requirement in an editable status.
 
 **Example:** *"R-0042 should also cover SSO users, not just password users"* (R-0042 is `approved`) → requirement-modification.
 
-If the requirement is **locked**: new behaviour beside it is a `new-requirement` under the same feature (requirements have no children); a change to its own criteria is a `change-request`.
-
 ### 6. `change-request`
 
-The thought changes the **agreed text** of a Feature or Requirement in a **locked** status (`in-development`, `under-test`, `released`): an existing criterion is reworded, described behaviour is altered or removed, or the spec text is wrong. That text cannot be edited directly — a CR-#### file is filed next to the target (`change-request-workflow.md`).
+The thought modifies an entity in a **locked** status (`in-development`, `under-test`, `released`, `deprecated`). These cannot be edited directly — a CR-#### file must be created adjacent to the target.
 
 **Signals:**
-- Anchor to an existing Feature or Requirement
-- Anchor's zone is locked
-- The thought contradicts or replaces something the anchor already promises, rather than adding beside it
+- Anchor to an existing entity
+- Anchor's status is locked
+- The brainstorm output must be a CR, regardless of what the user says
 
-**Not a change request:** an extension (→ `new-requirement` / `new-feature` under the locked anchor), a frontmatter or checkbox change, a content-neutral repair, a defect in the code (the spec stays; the code is fixed), a goal (goals are never locked; edit them directly), or a deprecated anchor.
-
-**Example:** *"the pet sale flow should require microchipping instead of just recommending it"* (R-0042 Microchip Check is `released` and says "recommended") → change-request.
+**Example:** *"add microchipping validation to F-5678"* (F-5678 is `released`) → change-request.
 
 ### 7. `not-speclan`
 
@@ -102,14 +84,6 @@ The thought isn't a specification at all. Common cases:
 - **Personal / meta chat** — *"this is hard, can you explain requirements engineering?"* → answer conversationally.
 
 When you classify as `not-speclan`, exit the brainstorm pipeline cleanly and route the user to the right tool or just answer in conversation. Don't force a spec where none belongs.
-
-## Deprecated anchors
-
-A `deprecated` spec is frozen: no edits, no Change Requests, no new children under it. If the thought targets one, say so in the interpretation and offer, via `AskUserQuestion`:
-
-1. **A new spec** that covers the idea (it may replace the deprecated one; its body can link back to it).
-2. **Reactivation** of the deprecated spec (status back to `draft`, then ordinary draft edits). Propose it only; carry it out only when the user explicitly instructs it, with `node "<speclan plugin>/scripts/spec-frontmatter.mjs" set-status <file> draft --user-instructed --by claude-code/<model>` (see `../../hlrd/references/entity-content.md` section 6).
-3. **Cancel.**
 
 ## Anchoring procedure
 
@@ -124,7 +98,7 @@ Scan the thought for entity ID patterns:
 - `R-\d{4}` — Requirement
 - `CR-\d{4}` — Change Request
 
-For every match, locate the file via `Glob` (e.g., `speclan/features/**/F-1234*.md`) and `Read` its body. Take its title, lifecycle status and zone from the helper, never from the raw `status:` key (in OKF trees that key is only `draft`/`stable`/`deprecated`): `node "<speclan plugin>/scripts/spec-frontmatter.mjs" read <file> </dev/null` → `data.decoded.title`, `data.lifecycle.status`, `data.zone` (see `../../hlrd/references/entity-content.md`, "Working with the spec tree", sections 1 and 3). These are **anchor entities**.
+For every match, locate the file via `Glob` (e.g., `speclan/features/**/F-1234*.md`) and `Read` it fully. Capture its `title`, `status`, and enough of the body to understand what it is. These are **anchor entities**.
 
 If the thought mentions an ID that doesn't exist on disk, surface that to the user — they may be remembering an ID wrong. Ask via `AskUserQuestion` whether to search by title instead.
 
@@ -132,12 +106,12 @@ If the thought mentions an ID that doesn't exist on disk, surface that to the us
 
 If Pass 1 found no anchors, extract 2–3 **salient nouns** from the thought — concrete domain terms, not filler words. Example: *"what if we let users share their shopping carts with friends?"* → `shopping-cart`, `share`, `friends`.
 
-Then `Grep` each noun across `speclan/` with `-l -i` (list files, case-insensitive). Collect the top matches. For each, read title and status through the helper (as in Pass 1) and the first ~20 lines of the body to judge relevance.
+Then `Grep` each noun across `speclan/` with `-l -i` (list files, case-insensitive). Collect the top matches. For each, `Read` the frontmatter and the first ~20 lines of the body to judge relevance.
 
 Keep the top 3 candidates at most. If several files look equally relevant, prefer:
 1. Features over goals over requirements (features are the natural anchor level)
-2. Live specs over deprecated ones (a deprecated spec cannot take a change; locked and unlocked specs are both good anchors)
-3. The closer domain match in title and overview (an ID says nothing about priority; it only orders the display)
+2. Editable statuses over locked statuses
+3. Lower IDs (higher priority, per speclan ordering)
 
 If Pass 2 finds no strong matches, the thought is **free-range** — proceed without an anchor.
 
@@ -153,9 +127,7 @@ Concrete examples:
 
 > I read this as a **feature extension** targeting **F-1234 User Authentication** (`draft`), in the context of a project with **3 editable goals and 12 editable features**. Does that match what you have in mind?
 
-> I read this as a **new requirement** under **F-5678 Pet Sales** (`released`), in the context of a project with **an active release in progress**. F-5678's agreed text stays as it is; the new behaviour goes in beside it as a `draft` requirement, so no Change Request is needed. Does that match what you have in mind?
-
-> I read this as a **change request** against **R-0042 Microchip Check** (`released` — its agreed text cannot be edited directly), because you want to change what it already promises. I'll file a CR-#### with the new criterion instead of editing R-0042. Does that match what you have in mind?
+> I read this as a **change request** targeting **F-5678 Payment Processing** (`released` — cannot be edited directly), in the context of a project with **active release in progress**. I'll need to file a CR-#### instead of editing F-5678 directly. Does that match what you have in mind?
 
 Then `AskUserQuestion`:
 
@@ -165,8 +137,6 @@ Options:
 1. `Yes, proceed` → advance to Phase 1
 2. `Close, but let me rephrase` → free-text follow-up; re-run Pass 2 with the new framing
 3. `No — different interpretation` → offer 2–3 alternatives as a second `AskUserQuestion`
-
-In no-questions mode (see `../SKILL.md`), state the interpretation and proceed without the question. A `change-request` reading becomes a proposal in the report, not a filed CR, unless the user asked for one.
 
 Keep the interpretation to 3 sentences or fewer. If you can't summarize it in 3 sentences, you haven't grounded it yet — loop back.
 

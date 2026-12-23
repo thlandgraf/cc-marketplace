@@ -14,7 +14,6 @@ import {
 } from "node:fs";
 import { resolve, join, dirname } from "node:path";
 import { homedir } from "node:os";
-import { FRONTMATTER_HELPER, findSpeclanRoot, treeState, stateGuidance, saveLastState, outdatedRules } from "../../scripts/lib/spec-tree.mjs";
 
 const PROJECT_DIR = process.env.CLAUDE_PROJECT_DIR || ".";
 
@@ -26,6 +25,25 @@ function isDir(path) {
   } catch {
     return false;
   }
+}
+
+function detectSpeclanDir(dir) {
+  // Entries may be symlinks (e.g. repo-root "speclan" -> .specs/speclan
+  // in a spec-submodule layout) — isDir follows symlinks.
+  const speclanDirs = ["speclan", "specs/speclan", ".speclan", ".specs/speclan"];
+
+  for (const name of speclanDirs) {
+    const candidate = join(dir, name);
+    // features/ and/or goals/ confirm a speclan dir; requirements/
+    // never appears top-level and goals/ may not exist yet.
+    if (
+      isDir(candidate) &&
+      (isDir(join(candidate, "features")) || isDir(join(candidate, "goals")))
+    ) {
+      return candidate;
+    }
+  }
+  return null;
 }
 
 function checkPluginInstalled(pluginName) {
@@ -65,60 +83,18 @@ function walkFiles(dir) {
   return results;
 }
 
-// Spec entity files: goals/ and features/ only, never templates/, _archived/
-// or dot-directories, and only files named like an entity (G-###, F-/R-/CR-####).
-const ENTITY_FILE = /^(G-\d{3}|F-\d{4}|R-\d{4}|CR-\d{4})-[^/]*\.md$/;
-function entityFiles(speclanDir) {
-  const out = [];
-  const walk = (dir) => {
-    let entries;
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      const path = join(dir, entry.name);
-      let isDirectory = entry.isDirectory();
-      let isFile = entry.isFile();
-      if (entry.isSymbolicLink()) {
-        try {
-          const st = statSync(path);
-          isDirectory = st.isDirectory();
-          isFile = st.isFile();
-        } catch {
-          continue;
-        }
-      }
-      if (isDirectory) {
-        if (entry.name === "templates" || entry.name === "_archived" || entry.name.startsWith(".")) continue;
-        walk(path);
-      } else if (isFile && ENTITY_FILE.test(entry.name)) out.push(path);
-    }
-  };
-  walk(join(speclanDir, "goals"));
-  walk(join(speclanDir, "features"));
-  return out;
-}
-
-function countByStatus(files, status, key = "status") {
-  // Count entity files whose leading frontmatter has "<key>: <status>". In an
-  // OKF tree the lifecycle lives in x-speclan-status; its plain `status` is
-  // the derived OKF value (draft|stable|deprecated).
-  // Values may be quoted ("released") or carry a trailing comment.
-  const re = new RegExp(`^${key}:[ \\t]*["']?${status}["']?(?:[ \\t]|#|$)`);
+function countByStatus(speclanDir, status) {
+  // Count lines starting with "status: <status>" across all spec files
   let count = 0;
-  for (const file of files) {
+  for (const file of walkFiles(speclanDir)) {
     let content;
     try {
       content = readFileSync(file, "utf8");
     } catch {
       continue;
     }
-    const lines = content.split(/\r?\n/);
-    if (lines[0] !== "---") continue;
-    for (let i = 1; i < lines.length && lines[i] !== "---"; i++) {
-      if (re.test(lines[i])) count++;
+    for (const line of content.split("\n")) {
+      if (line.startsWith(`status: ${status}`)) count++;
     }
   }
   return count;
@@ -129,48 +105,32 @@ function countByStatus(files, status, key = "status") {
 const outputLines = [];
 const envLines = [];
 
-// Detect SPECLAN directory by walking up from the project directory. A root
-// counts when it has goals/ or features/, or the OKF marker index.md.
-const speclanDir = findSpeclanRoot(PROJECT_DIR);
-const current = speclanDir ? dirname(speclanDir) : resolve(PROJECT_DIR);
+// Detect SPECLAN directory by walking up from the project directory
+let speclanDir = null;
+let current = resolve(PROJECT_DIR);
+while (true) {
+  const found = detectSpeclanDir(current);
+  if (found) {
+    speclanDir = found;
+    break;
+  }
+  const parent = dirname(current);
+  if (parent === current) break;
+  current = parent;
+}
 
 if (speclanDir) {
   // Persist to environment
   envLines.push(`export SPECLAN_DIR="${speclanDir}"`);
 
-  // Format state, exactly as the SPECLAN extension computes it.
-  const res = treeState(speclanDir);
-  const state = res.ok ? res.data.state : "unknown";
-  // Baseline for the after-Bash state check.
-  saveLastState(PROJECT_DIR, { root: speclanDir, state });
-  envLines.push(`export SPECLAN_TREE_STATE="${state}"`);
-
   // Count by status
-  const statusKey = state === "okf" ? "x-speclan-status" : "status";
-  const files = entityFiles(speclanDir);
-  const draft = countByStatus(files, "draft", statusKey);
-  const review = countByStatus(files, "review", statusKey);
-  const approved = countByStatus(files, "approved", statusKey);
+  const draft = countByStatus(speclanDir, "draft");
+  const review = countByStatus(speclanDir, "review");
+  const approved = countByStatus(speclanDir, "approved");
 
   outputLines.push(
-    `SPECLAN Project, format: ${state} (${draft} draft, ${review} review, ${approved} approved)`
+    `SPECLAN Project (${draft} draft, ${review} review, ${approved} approved)`
   );
-  if (!res.ok) {
-    outputLines.push(
-      `WARN: could not determine the spec tree format (${res.error}: ${res.message}). Spec writes will be refused.`
-    );
-  } else if (state !== "speclan") {
-    outputLines.push(`NOTE: ${stateGuidance(res.data)}`);
-  }
-
-  // Rule files that an older SPECLAN installed in the tree (never changed here).
-  const rules = res.ok && !res.data.writesBlocked ? outdatedRules(speclanDir) : [];
-  if (rules.length) {
-    outputLines.push(
-      `NOTE: ${rules.join(" and ")} in the spec tree come from an older SPECLAN; where they differ, this plugin's rules win. ` +
-        `If the user asks to refresh them: node "${FRONTMATTER_HELPER}" rules-upgrade --root "${speclanDir}" --user-instructed`
-    );
-  }
 
   // Check if rules file is installed
   const rulesFound = [
@@ -221,8 +181,6 @@ if (speclanDir) {
   }
 }
 
-if (!speclanDir) saveLastState(PROJECT_DIR, { root: null, state: "none" });
-
 // Persist environment variables if CLAUDE_ENV_FILE is available
 if (process.env.CLAUDE_ENV_FILE && envLines.length > 0) {
   try {
@@ -240,12 +198,6 @@ if (outputLines.length > 0) {
         continue: true,
         suppressOutput: false,
         systemMessage: outputLines.join("\n"),
-        // systemMessage is shown to the user only; additionalContext is what
-        // Claude sees, and the format note must reach Claude.
-        hookSpecificOutput: {
-          hookEventName: "SessionStart",
-          additionalContext: outputLines.join("\n"),
-        },
       },
       null,
       2

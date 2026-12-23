@@ -6,25 +6,33 @@ Where `speclan` helps you *work with* existing specs (query, implement, review, 
 
 ## Dependency
 
-This plugin **requires** the `speclan` plugin, in a release that ships its frontmatter helper `scripts/spec-frontmatter.mjs`. It reuses speclan's format and query skills and that helper, and operates on the same `speclan/` tree, in either format (legacy SPECLAN or OKF).
+This plugin **requires** the `speclan` plugin to be installed. It reuses speclan's format, ID generation, and query skills, and operates on the same `speclan/` directory structure.
 
-Every spec it creates is rendered by that helper (`render-new`: ID, slug, path and all frontmatter in the tree's format); status and editability are read through it (`read` → lifecycle status and zone). The skills find the helper through the speclan plugin's root: two levels above the loaded `speclan-format` skill's base directory, or next to this plugin (`../speclan` in the marketplace checkout, `../../speclan/<version>` in the plugin cache). See `skills/hlrd/references/entity-content.md`, "Working with the spec tree".
-
-## Install
+Install both from the `digital-dividend-marketplace`:
 
 ```
-/plugin marketplace add thlandgraf/cc-marketplace
+/plugin install speclan@digital-dividend-marketplace
 /plugin install speclan-engineering@digital-dividend-marketplace
 ```
 
-This installs and enables `speclan` too. A `SessionStart` hook warns if `speclan` is still missing, or too old to ship the helper.
+A `SessionStart` hook warns if `speclan-engineering` is installed without `speclan`.
 
-## Skills
+## Status
 
-| Skill | Purpose |
-|---|---|
-| `/speclan-engineering:hlrd` | Import a requirements document (HLRD, PRD) into vision, mission, goals, features and requirements |
-| `/speclan-engineering:brainstorm` | Turn a rough thought into 1–3 specs through an interactive loop |
-| `/speclan-engineering:brainstorm-plus` | The same, with parallel subagents applying different brainstorming techniques |
+**Scaffold only.** Commands, skills, and agents will be added in subsequent iterations. See the empty `commands/`, `skills/`, and `agents/` directories.
 
-All three follow the SPECLAN lifecycle: unlocked specs are edited directly; a locked spec gets new behaviour as a new `draft` child, and a Change Request only when its agreed text must change; deprecated specs are frozen.
+## Structure
+
+```
+speclan-engineering/
+├── .claude-plugin/
+│   └── plugin.json
+├── commands/              # (to be added)
+├── skills/                # (to be added)
+├── agents/                # (to be added)
+├── hooks/
+│   ├── hooks.json
+│   └── scripts/
+│       └── check-speclan-dependency.sh
+└── README.md
+```

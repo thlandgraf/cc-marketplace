@@ -13,6 +13,7 @@
     {
       "name": "speclan",
       "description": "Claude Code helper for SPECLAN - manage project specifications as interlinked markdown files",
+      "version": "0.5.0",
       "source": "./plugins/speclan",
       "author": {
         "name": "Thomas Landgraf",
@@ -29,7 +30,7 @@
     {
       "name": "constitution",
       "description": "Manage project constitution files - rules, best practices, patterns, and guardrails for LLM/coding agents",
-      "version": "0.2.0",
+      "version": "0.1.0",
       "source": "./plugins/constitution",
       "author": {
         "name": "Thomas Landgraf",
@@ -47,7 +48,7 @@
     {
       "name": "speclan-engineering",
       "description": "Companion to speclan for interactively crafting SPECLAN specifications with Claude Code instead of authoring them by hand",
-      "version": "0.2.0",
+      "version": "0.1.0",
       "source": "./plugins/speclan-engineering",
       "author": {
         "name": "Thomas Landgraf",
@@ -65,7 +66,7 @@
     {
       "name": "todo",
       "description": "Filesystem-based task management with git integration - track tasks through open/wip/done lifecycle",
-      "version": "0.2.0",
+      "version": "0.1.0",
       "source": "./plugins/todo",
       "author": {
         "name": "Thomas Landgraf",

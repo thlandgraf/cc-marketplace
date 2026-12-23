@@ -1,10 +1,9 @@
 ---
-name: constitution-format
+name: Constitution Format
 description: >-
   Knowledge about writing effective project constitution files for LLM/coding agents.
   Use this skill when creating, editing, or reviewing constitution.md files.
-metadata:
-  version: "0.1.0"
+version: 0.1.0
 ---
 
 # Constitution Format Knowledge
