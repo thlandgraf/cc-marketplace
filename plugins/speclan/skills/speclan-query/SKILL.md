@@ -1,7 +1,8 @@
 ---
-name: SPECLAN Query
+name: speclan-query
 description: This skill should be used when the user asks to "list features", "find requirements", "show approved specs", "get children of a feature", "index specs", "query specs by status", or needs to search, filter, or programmatically query SPECLAN entities by type, status, or parent relationship.
-version: 0.1.0
+metadata:
+  version: "0.1.0"
 ---
 
 # SPECLAN Query
@@ -23,7 +24,7 @@ Fast, flexible querying of SPECLAN entities with JSON output. Query by type, fil
 | goal | G- | G-###-*.md | goals/ |
 | feature | F- | F-####-*.md | features/ (recursive) |
 | requirement | R- | R-####-*.md | features/.../requirements/ |
-| change-request | CR- | CR-####-*.md | Anywhere in change-requests/ |
+| change-request | CR- | CR-####-*.md | `<feature or requirement>/change-requests/` (finished CRs hidden by default, see below) |
 
 ## Usage
 
@@ -44,6 +45,7 @@ node query.mjs [OPTIONS] [speclan-dir]
 - `-s, --filter-status STATUS` - Filter by status (draft|review|approved|in-development|under-test|released|deprecated)
 - `-p, --parent ID` - Filter by parent ID (e.g., F-1234)
 - `-f, --full` - Include title and status in output (reads frontmatter)
+- `--include-finished` - Also list finished change requests (see below)
 - `-h, --help` - Show usage
 
 **Arguments:**
@@ -53,6 +55,10 @@ node query.mjs [OPTIONS] [speclan-dir]
 - JSON array to stdout
 - Errors to stderr
 - Exit code: 0 = success, 1 = error
+
+**OKF trees.** All modes work in both formats. In an OKF tree, frontmatter reads (`--full`, `--filter-status`, `--parent`) go through the SPECLAN product's own decoder in one batch: `status` is the lifecycle from `x-speclan-status` (never the derived `draft`/`stable`/`deprecated`), and `--parent` follows `x-speclan-parent-id` and the `x-speclan-goals`/`-features`/`-requirements` lists. Legacy trees are read exactly as before. In a half-migrated or update-required tree the script still lists, but warns on stderr that frontmatter values may be wrong for some files; don't present them as authoritative there.
+
+**Finished change requests are hidden by default**, in both formats. A CR is finished when its status is `released` (merged) or `deprecated` (abandoned); the retired legacy `merged`/`closed` count the same. In a legacy tree finished CRs usually sit in `change-requests/_archived/`; in an OKF tree they never move, so only the status tells. For `--type change-request` and `--type all` the script therefore reads each CR's status even in fast mode (the status is printed only with `--full`/`--filter-status`). Pass `--include-finished` to list them too (in a legacy tree this includes the CRs under `_archived/`); `--filter-status released`, `--filter-status deprecated` and `--filter-id` (one named entity) imply it. If the tree's format cannot be determined, a plain listing shows every CR and warns on stderr.
 
 ## Examples
 
@@ -212,7 +218,7 @@ done
 For the full status lifecycle and editability rules, consult the
 `speclan-format` skill. Key point: statuses `draft`, `review`, `approved`
 are editable; `in-development`, `under-test`, `released` require Change Requests;
-`deprecated` is permanently frozen.
+`deprecated` is frozen; reactivation to `draft` happens only on the user's explicit instruction.
 
 ## Error Handling
 
@@ -223,7 +229,8 @@ are editable; `in-development`, `under-test`, `released` require Change Requests
 | No matches found | Empty JSON array `[]`, exit 0 |
 | Malformed filename | Skipped silently |
 | Template files | Skipped automatically |
-| Archived files | Skipped automatically |
+| Archived files | Skipped automatically (archived CRs: listed with `--include-finished`) |
+| Finished CRs (`released`/`deprecated`) | Hidden unless `--include-finished`, `--filter-status released\|deprecated` or `--filter-id` |
 
 ## Performance Notes
 
@@ -231,4 +238,4 @@ are editable; `in-development`, `under-test`, `released` require Change Requests
 - **Full mode**: ~500ms for 100 features (frontmatter reads)
 - No caching between queries
 - No depth limits on recursive search
-- Files in `/templates/` and `/_archived/` are excluded
+- Files in `/templates/` and `/_archived/` are excluded (`/_archived/` CRs are included with `--include-finished`)

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: from-bmad-needs-bmad
+context:
+  scaffold_script: scaffold.sh

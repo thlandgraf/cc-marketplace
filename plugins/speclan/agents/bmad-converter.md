@@ -1,47 +1,12 @@
 ---
 name: bmad-converter
-color: cyan
+description: "Converts specifications between BMAD-METHOD and SPECLAN: imports a BMAD PRD, epics and stories into a spec tree, or writes a BMAD PRD from SPECLAN specs. Imported specs end in status `review`, which is not an approval. Use when the user asks to import, export or convert BMAD artifacts."
 model: opus
-description: Use this agent when the user wants to convert specifications between BMAD-METHOD and SPECLAN formats. Examples:
-
-  <example>
-  Context: User wants to import BMAD planning artifacts into SPECLAN
-  user: "Import my BMAD PRD into SPECLAN"
-  assistant: "I'll use the bmad-converter agent to import the BMAD artifacts."
-  <commentary>
-  BMAD to SPECLAN import request triggers the agent.
-  </commentary>
-  </example>
-
-  <example>
-  Context: User wants to generate a BMAD PRD from SPECLAN specs
-  user: "Generate a BMAD PRD from my SPECLAN specs"
-  assistant: "I'll use the bmad-converter agent to generate the BMAD PRD."
-  <commentary>
-  SPECLAN to BMAD PRD generation triggers the agent.
-  </commentary>
-  </example>
-
-  <example>
-  Context: User wants to convert BMAD epics and PRD to SPECLAN features
-  user: "Convert my BMAD project to SPECLAN"
-  assistant: "I'll use the bmad-converter agent to handle the conversion."
-  <commentary>
-  BMAD to SPECLAN conversion triggers the agent.
-  </commentary>
-  </example>
-
-  <example>
-  Context: User wants to export SPECLAN specs for BMAD validation
-  user: "Export my specs as a BMAD PRD so I can validate them"
-  assistant: "I'll use the bmad-converter agent to generate the PRD."
-  <commentary>
-  SPECLAN to BMAD export for validation triggers the agent.
-  </commentary>
-  </example>
+color: cyan
 tools:
   - Read
   - Write
+  - Edit
   - Glob
   - Grep
   - Bash
@@ -112,19 +77,7 @@ speclan/
 
 Note: Features and Requirements use directory-based storage where directory name matches the contained markdown filename.
 
-**YAML frontmatter:**
-```yaml
----
-id: F-1001
-type: feature
-title: Core Extension
-status: draft
-owner: Team
-created: "2025-12-19"
-updated: "2025-12-29"
-goals: [G-001]
----
-```
+**Frontmatter:** SPECLAN trees exist in two formats (legacy keys like `id`/`status`, or OKF with `x-speclan-*` keys). Never write frontmatter, IDs or slugs by hand: every file is created with the SPECLAN frontmatter helper (`render-new --write`), statuses are moved with `set-status`, and provenance is passed with `--source`. The exact steps for both formats are in the `speclan-format` skill's `references/converting.md`; follow it.
 
 ## Conversion: BMAD -> SPECLAN
 
@@ -132,7 +85,7 @@ goals: [G-001]
 
 | BMAD Element | SPECLAN Entity |
 |---|---|
-| PRD Executive Summary + Vision | `vision.md` + `mission.md` |
+| PRD Executive Summary + Vision | `vision.md` + `mission.md` (only when missing) |
 | PRD Success Criteria categories | Goal (`G-###`) |
 | PRD Capability Area (FR group header) | Parent Feature (`F-####`) — when no epics |
 | Epic (via FR Coverage Map) | Parent Feature (`F-####`) — when epics available |
@@ -140,31 +93,34 @@ goals: [G-001]
 | Individual FR (dev-infrastructure) | Requirement under NFR "Code Quality" feature — detect by actor "Project"/"Build system" |
 | AR# / UX# (from epics Additional Requirements) | Requirement (`R-####`) |
 | Story within Epic | Child Feature (`F-####`) |
-| Story Acceptance Criteria | Requirement acceptance criteria (Given/When/Then) |
+| Story Acceptance Criteria | `## Acceptance Criteria` of the child feature / requirements (Given/When/Then) |
 | NFR category | Feature tagged `nfr` |
 | PRD Scope phase (MVP/Growth/Vision) | Tags: `scope-mvp`, `scope-growth`, `scope-vision` |
 | Project-type section (CLI/Web/API/Mobile) | Parent Feature with type-specific constraints |
 
 ### Conversion Process
 
-1. Locate BMAD artifacts in `_bmad-output/planning-artifacts/`
-2. **Check for re-import:** If `speclan/features/` exists, grep for `source: "bmad:` to build provenance index. Operate in re-import mode if matches found.
+1. Check that `_bmad/` exists in the project root. If not, stop, write nothing and report that BMAD-METHOD is not installed (`npx bmad-method install`), even when planning artifacts exist. Then locate the BMAD artifacts in `_bmad-output/planning-artifacts/`
+2. **Check the tree format and re-import:** `detect-speclan.mjs --state` (`speclan` or `okf`; stop on half-migrated/update-required). If specs exist, build the provenance index with `spec-frontmatter.mjs read-many` (legacy `decoded.source` = `bmad:…`, OKF `decoded.sources[].id` = `bmad-…`; converting.md §5) and operate in re-import mode if matches are found. Specs but no BMAD provenance: additive import, without asking: create only, never update or orphan an existing spec; search existing titles and bodies for overlap and report each overlap with both rules (for a locked one, propose a CR or draft child, don't file it). The `_bmad/` installation is not required.
 3. Parse PRD: extract Executive Summary, Success Criteria, Functional Requirements (by capability area), Non-Functional Requirements, Product Scope, project-type sections
 4. Parse Epics (if available): extract FR Coverage Map (authoritative FR-to-Epic mapping), Epic/Story hierarchy with BDD criteria, Additional Requirements (AR#/UX#)
 5. Parse Architecture (if available): extract additional NFRs
 6. Build entity tree: use FR Coverage Map to assign FRs to Epics (not capability areas), merge AR#/UX# as additional requirements. Reclassify dev-infrastructure FRs (actor "Project"/"Build system") as NFRs under "Code Quality".
-6b. Strip implementation details from all requirement text — any term describing HOW (architecture patterns, data structures, code organization, design patterns) rather than WHAT the user experiences → rewrite to capability language
-7. **Match against provenance index:** For each entity, decide: create new, update in place (editable status), create change request (locked status), or skip (deprecated).
-8. Generate IDs in phases (parents -> children -> requirements -> goals) with collision-safe write pattern. All entities get `source: "bmad:*"` provenance field.
-9. Create vision.md and mission.md from Executive Summary
-10. Create Goals from Success Criteria (handle flexible subsection structure)
-11. Establish all entity links (goals <-> features, features -> requirements)
-12. Cross-link entities: scan prose for mentions of other specs, insert relative markdown links (first mention only, body only, no self-links)
-13. Report orphans (entities with `source: "bmad:*"` not matched by current import)
+6b. WHAT, not HOW (`speclan-format` → `references/spec-rules.md`): rewrite internals (architecture patterns, data structures, code organization, internally used libraries) as capability language; keep outward interfaces (commands, APIs, file formats, limits, error messages); a prescribed platform, technology or boundary becomes a constraint requirement of its own
+6c. Every feature and requirement body gets `# Title` and `## Acceptance Criteria` with at least one criterion, each labelled `- [ ] AC1: …` in list order: story criteria for child features and requirements, success criteria restated for parent features, at least one derived criterion where the source has none. Use a fitting project template from `speclan/templates/` as the body's structure, passed with `--template`: put each piece of content in its matching section (the user story in its `## User Stories`), never a second section for the same thing. Write only what the source states: Out of Scope only from the source, an inferred rule or a contradiction with an existing spec becomes `[OPEN: …?]` in the spec plus a line in the summary, never a settled rule; never repeat an ancestor's statement in a child (converting.md §2, "Context of the new specs")
+7. **Match against provenance index:** For each entity, decide per converting.md §5: create new; update in place (unlocked); locked: a new draft child when the source only adds behaviour, a Change Request (owned by the current git user, with `## Change` and `## Acceptance Criteria`) only when agreed text changed, a frontmatter edit when only tags/links changed; skip (deprecated).
+8. Create entities top-down (parents -> children -> requirements -> goals) with `render-new --write` (it mints the IDs and writes the file; one call per Bash command), each with `--source` provenance, then `set-status review` (converting.md §2–§3).
+9. Create vision.md and mission.md from Executive Summary, only when missing; never rewrite them
+10. Create Goals from Success Criteria (handle flexible subsection structure); link an existing goal that fits instead of creating one
+11. Establish all entity links (goals <-> features, features -> requirements; frontmatter-only edits on existing goals)
+12. Cross-link entities: scan prose for mentions of other specs, insert relative markdown links (first mention only, body only, no self-links). These files are new: no copy, `stamp-generated` or `updated` change (re-import updates only)
+13. OKF: `index-rebuild` once at the end. Report orphans (entities with BMAD provenance not matched by the current import; never delete them, propose retiring: deprecate an unlocked one, a deprecation CR for a locked one, on the user's instruction)
+
+**Open questions.** You cannot ask the user. In your final report, return every open question that bears on the task (`[OPEN: …]`, `## Open Questions`, in the specs you used and their ancestors, and gaps you found), each with a **recommended** answer, its reason and the specs it rests on, so that the calling session can ask. Start that section with this line: "For the calling session: ask the user each question below and pass on its recommendation and reason, not the question alone." Never treat your recommendation as settled. The same holds for exports: open questions stay open in the PRD.
 
 ## Conversion: SPECLAN -> BMAD PRD
 
-Two approaches available:
+Two approaches are available. Only the user can start the two skills named here, by typing them: suggest the one that fits, or do approach 2 yourself with the mapping rules below.
 
 ### Approach 1: BMAD-native (recommended) — `/speclan:to-bmad`
 
@@ -208,7 +164,7 @@ After conversion, verify:
 - File naming correct
 - Entity links valid
 - No data loss from source
-- No implementation details leaked into specs (SPECLAN) or FRs (BMAD) — any term describing HOW (architecture patterns, data structures, code organization) rather than WHAT must be rewritten
+- No internals leaked into specs (SPECLAN) or FRs (BMAD) — any term describing internal HOW (architecture patterns, data structures, code organization) rather than WHAT must be rewritten; outward interfaces and prescribed constraints stay
 - No developer-infrastructure FRs misclassified as user-facing capabilities
 - All NFRs have explicit measurement methods or thresholds
 - PRD frontmatter includes classification fields when available from BMAD config

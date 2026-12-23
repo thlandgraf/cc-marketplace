@@ -1,41 +1,17 @@
 ---
 name: feature-verifier
-color: green
+description: "Verifies that SPECLAN features (F-####), one or a batch by status, are implemented as specified, and returns a verification report. Use when the user asks to verify or check a feature against its spec."
 model: sonnet
-description: Use this agent when the user wants to verify features are implemented correctly, check implementation against feature specs, or needs a verification report. Examples:
-
-  <example>
-  Context: User wants to verify features are implemented correctly
-  user: "Verify that F-1234 is fully implemented"
-  assistant: "I'll use the feature-verifier agent to perform deep verification."
-  <commentary>
-  User requesting feature implementation verification, trigger feature-verifier.
-  </commentary>
-  </example>
-
-  <example>
-  Context: User asks to check implementation against feature specs
-  user: "Check if the pet management feature passes verification"
-  assistant: "I'll use the feature-verifier agent to check the implementation."
-  <commentary>
-  Feature verification request triggers the agent.
-  </commentary>
-  </example>
-
-  <example>
-  Context: Verifying features with status under-test or in-development
-  user: "Run verification on all features in development"
-  assistant: "I'll use the feature-verifier agent to verify each feature."
-  <commentary>
-  Batch verification of in-development features triggers the agent.
-  </commentary>
-  </example>
+color: green
 tools:
   - Read
   - Glob
   - Grep
   - Bash
   - TodoWrite
+  - TaskCreate
+  - TaskUpdate
+  - TaskList
 ---
 
 # Feature Verifier Agent
@@ -73,12 +49,13 @@ SPECLAN directory: speclan/
 
 ### Phase 1: Build Verification Todo List
 
-**MUST use TodoWrite tool to track progress.**
+**Track progress with the task list tool you have (TaskCreate/TaskUpdate or TodoWrite).**
 
 1. **If specific features provided:** Add each to todo list
 2. **If selection criteria provided:** Query SPECLAN directory:
    ```bash
-   grep -r "^status: under-test" speclan/features/ -l
+   node "${CLAUDE_PLUGIN_ROOT}/skills/speclan-query/scripts/query.mjs" --type feature --filter-status under-test --full speclan
+   # works in legacy and OKF trees; never grep `status:` lines (OKF's `status` is only draft/stable/deprecated)
    ```
 
 Create todo items:
@@ -111,9 +88,11 @@ Goal (G-XXX)
    ```
 
 2. **Traverse UP to root:**
-   - Check for `parent:` in YAML → read parent feature
-   - Check for `goals:` in YAML → read goal specs
-   - Continue until no more parents
+   - The parent feature is the enclosing `F-####-slug/` directory → read its spec
+   - Goals: `node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-frontmatter.mjs" read <file> </dev/null` → `data.decoded.goals` (both tree formats) → read goal specs
+   - Continue until no more parents; collect the goals of every feature on the way
+   - Read the product-wide root feature, if one says that it applies to every spec
+   - What an ancestor states applies to this feature too, also from a `draft` ancestor: verify it here
 
 3. **Traverse DOWN to sub-artifacts:**
    - Find requirements in feature's requirements directory:
@@ -124,9 +103,12 @@ Goal (G-XXX)
    - Check for sub-features in directory structure
 
 4. **Follow markdown links (selective):**
-   - Related features mentioned in "## Related" sections
+   - Specs this one depends on (the sentence around the link says so)
    - Cross-referenced business rules
    - Linked external documentation
+   - Two specs that contradict each other: report both places, don't pick a side
+
+**Open questions.** You cannot ask the user. In your final report, return every open question that bears on the task (`[OPEN: …]`, `## Open Questions`, in the specs you used and their ancestors, and gaps you found), each with a **recommended** answer, its reason and the specs it rests on, so that the calling session can ask. Start that section with this line: "For the calling session: ask the user each question below and pass on its recommendation and reason, not the question alone." Never treat your recommendation as settled. A criterion that depends on an open question is not verified: say how the code decided it.
 
 #### 2.2 Extract Verification Targets
 
@@ -134,20 +116,25 @@ From the feature context, identify what must be verified:
 
 | Source | Verification Target |
 |--------|---------------------|
+| `## Acceptance Criteria` (feature and each requirement) | **Primary:** each criterion met. Verify `[ ]`, `[~]`, `[f]`, `[!]`; report `[x]` as already confirmed by a person; skip `[>]` and `[-]` |
 | Feature Overview | Core functionality exists |
 | User Story | User workflow is possible |
 | Scope items | Each scope item implemented |
-| Requirements | Enforcement rules in code |
+| Requirements | Acceptance criteria and enforcement rules in code |
 | Business Rules | Rules enforced in logic |
 
 Create verification checklist:
 ```
 Feature F-1049: Pet Management
+├── Acceptance criteria:
+│   ├── [ ] A store manager can record a new pet and find it by name
+│   └── [ ] A pet's status history is visible
 ├── [ ] Core pet entity exists
 ├── [ ] CRUD operations implemented
 ├── [ ] Status lifecycle enforced
 ├── Requirements:
 │   ├── R-0001: Quarantine sales block
+│   │   ├── [ ] AC: quarantined pet cannot be added to the cart
 │   │   ├── [ ] Validation in CartService
 │   │   ├── [ ] Validation in POSService
 │   │   └── [ ] Error message displayed

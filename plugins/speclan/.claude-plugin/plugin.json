@@ -1,9 +1,17 @@
 {
   "name": "speclan",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "Claude Code helper for SPECLAN - manage project specifications as interlinked markdown files",
   "author": {
     "name": "Thomas Landgraf",
     "email": "tl@digital-dividend.de"
-  }
+  },
+  "repository": "https://github.com/thlandgraf/cc-marketplace",
+  "license": "MIT",
+  "keywords": [
+    "speclan",
+    "specifications",
+    "requirements",
+    "documentation"
+  ]
 }

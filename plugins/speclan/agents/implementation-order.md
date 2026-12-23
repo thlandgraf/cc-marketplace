@@ -1,35 +1,8 @@
 ---
 name: implementation-order
-color: blue
+description: "Orders SPECLAN features, requirements or change requests by their dependencies and returns the ordered list. Called by plan-manual and implement-custom; rarely used directly."
 model: sonnet
-description: Use this agent to determine optimal implementation order for features, requirements, or change requests by analyzing dependencies. Returns an ordered list. Called by plan-manual and implement commands — not typically invoked directly.
-
-  <example>
-  Context: plan-manual needs to order approved features
-  user: "Determine implementation order for features: F-0297, F-1200, F-1301. SPECLAN directory: speclan/"
-  assistant: "I'll analyze dependencies and return the ordered list."
-  <commentary>
-  Feature ordering request with explicit feature list.
-  </commentary>
-  </example>
-
-  <example>
-  Context: plan-manual needs to order requirements within a feature
-  user: "Determine implementation order for requirements: R-0266, R-0340, R-0754, R-1106. Parent feature: F-0297. SPECLAN directory: speclan/"
-  assistant: "I'll analyze requirement dependencies and return the ordered list."
-  <commentary>
-  Requirement ordering request within a single feature.
-  </commentary>
-  </example>
-
-  <example>
-  Context: plan-manual needs to order change requests
-  user: "Determine implementation order for change requests: CR-0012, CR-0045, CR-0078. SPECLAN directory: speclan/"
-  assistant: "I'll analyze change request dependencies and return the ordered list."
-  <commentary>
-  Change request ordering request.
-  </commentary>
-  </example>
+color: blue
 tools:
   - Read
   - Glob
@@ -100,9 +73,9 @@ For each entity in the input list, find and read its spec file using the Glob to
 
 Check these sources (in priority order). Only record dependencies **between entities in the input list** — ignore dependencies pointing to entities outside the list.
 
-1. **Parent-child** (highest priority): directory nesting determines parent-child relationships. For requirements, the `feature:` frontmatter field names the parent feature. For change requests, `parentId:` and `parentType:` name the parent entity. Parents must come before children.
+1. **Parent-child** (highest priority): directory nesting determines parent-child relationships. For requirements, the enclosing feature directory (and in legacy trees also the `feature:` field) names the parent feature. For change requests, `parentId:` and `parentType:` name the parent entity. Parents must come before children.
 
-2. **Explicit `depends-on:`**: the `depends-on:` array in YAML frontmatter lists entity IDs this entity depends on.
+2. **Explicit `depends-on:`**: the `depends-on:` array in YAML frontmatter lists entity IDs this entity depends on (same key in both formats; read it via `spec-frontmatter.mjs read` → `decoded`).
 
 3. **Cross-references in body**: look for both formats:
    - Markdown links: `[R-XXXX](../R-XXXX-.../R-XXXX-....md)`
@@ -136,12 +109,12 @@ For requirements:
 ```
 ## Implementation Order
 
-1. R-0266 — Bottom-Up Layered Layout (no dependencies)
-2. R-0340 — Pill-Shaped Dependency Labels (depends on: R-0266)
-3. R-0754 — Directional Arrow Connections (depends on: R-0266)
-4. R-1106 — Dynamic Size Reduction by Depth (depends on: R-0266)
-5. R-1496 — Hover Tooltips with HTML Details (depends on: R-0340, R-0754)
-6. R-1635 — Standalone TypeScript Package Delivery (no dependencies)
+1. R-0266 — Free Slot Calendar (no dependencies)
+2. R-0340 — Service Selection (depends on: R-0266)
+3. R-0754 — Booking Confirmation (depends on: R-0266)
+4. R-1106 — Waiting List (depends on: R-0266)
+5. R-1496 — Reminder Messages (depends on: R-0340, R-0754)
+6. R-1635 — Opening Hours (no dependencies)
 ```
 
 For change requests:
@@ -160,8 +133,8 @@ If no dependencies found between entities:
 ## Implementation Order
 
 No dependencies found between listed entities. Order by ID (lower first):
-1. R-0266 — Bottom-Up Layered Layout
-2. R-0340 — Pill-Shaped Dependency Labels
+1. R-0266 — Free Slot Calendar
+2. R-0340 — Service Selection
 ...
 ```
 

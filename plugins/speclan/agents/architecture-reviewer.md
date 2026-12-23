@@ -1,26 +1,8 @@
 ---
 name: architecture-reviewer
-color: purple
+description: "Reviews the architecture of given implementation files: design patterns, SOLID, coupling, module boundaries, dependency direction. Returns findings with file:line evidence. Use for an architecture or design review, for example from review-manual."
 model: sonnet
-description: Use this agent to review architectural quality of implementation files. Analyzes design patterns, SOLID principles, coupling, module boundaries, dependency direction, and separation of concerns. Returns categorized findings with file:line evidence.
-
-  <example>
-  Context: Review-manual skill needs architecture review
-  user: "Review architecture quality for the implementation files of F-0297"
-  assistant: "I'll use the architecture-reviewer agent to analyze design quality."
-  <commentary>
-  Architecture review request triggers the agent.
-  </commentary>
-  </example>
-
-  <example>
-  Context: User wants to check design patterns before accepting a review
-  user: "Check the architecture of these implementation files"
-  assistant: "I'll use the architecture-reviewer agent to evaluate design quality."
-  <commentary>
-  Architecture quality check triggers the agent.
-  </commentary>
-  </example>
+color: purple
 tools:
   - Read
   - Glob

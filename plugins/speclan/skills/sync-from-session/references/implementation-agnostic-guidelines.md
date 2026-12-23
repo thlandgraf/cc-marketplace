@@ -1,35 +1,27 @@
-# Implementation-Agnostic Writing Guidelines
+# WHAT, not HOW: Writing Guidelines
 
-Specs must be 100% implementation and architecture agnostic. Describe WHAT the system does from the user's perspective, never HOW it's built.
+Specs describe WHAT a user of the product can observe, not HOW it is built inside. For a technical product the users may be developers, so its outward interfaces are WHAT and belong in the spec. The rule in full: `speclan-format` → `references/spec-rules.md` → WHAT, not HOW.
 
-## DO NOT Include
+## Keep Out (internals)
 
-### Implementation Details
-- File paths, directory names, or code locations
-- Class names, function names, or variable names
-- Library names, framework references, or technology choices (e.g., "JWT", "Redis", "PostgreSQL")
-- API endpoint paths or route definitions
-- Database table/column names or schema details
-- Code fragments, snippets, or pseudocode
-- Configuration file references
-- Technical implementation approaches
+- Source file paths, directory names in the code, code locations
+- Class, function and variable names; code fragments or pseudocode
+- Modules, internal components and how they call each other
+- Libraries and frameworks used internally (e.g. "Redis cache", "repository pattern with PostgreSQL")
+- Algorithms, internal data structures, database tables and columns
+- Design patterns and internal architecture (e.g. "MVC", "event bus", "singleton")
+- Caching strategies, internal performance techniques
 
-### Architecture Details
-- Design patterns used (e.g., "MVC", "event-driven", "microservices", "singleton")
-- System architecture decisions (e.g., "monolith vs microservices", "serverless")
-- Component relationships or dependencies (e.g., "service A calls service B")
-- Data flow or sequence diagrams
-- Infrastructure choices (e.g., "deployed on AWS Lambda", "uses message queue")
-- Caching strategies, scaling approaches, or performance optimizations
-- Internal module boundaries or layering decisions
-- Protocol choices (e.g., "REST", "GraphQL", "WebSocket")
+Notes about these that come up while writing belong in the code, the project documentation or an artifact.
 
-## DO Include
-- User-facing capabilities and behaviors
+## Keep In
+
+- User-facing capabilities, behaviour and expected outcomes
 - Business value and purpose
-- Functional requirements (what the system does)
-- User stories and acceptance criteria (inline in requirements)
-- Expected outcomes from user perspective
+- **Outward interfaces** a user (or developer-user) touches: commands and flags, public APIs and endpoints, file formats a user reads or writes, configuration files and their keys, limits, error messages
+- Non-functional requirements as **observable outcomes** ("search answers within 500 ms", "paths stay under 260 characters"), not as the technique that achieves them
+- **Constraints:** a platform, technology or architectural boundary the project prescribes (e.g. "runs on Node.js 20 or later", "works offline", "authenticates through the company SSO") is a framework condition. State it as a requirement of its own, not as a detail inside a functional spec.
+- User stories and `## Acceptance Criteria`
 
 ## Examples
 
@@ -37,10 +29,11 @@ Specs must be 100% implementation and architecture agnostic. Describe WHAT the s
 **RIGHT:** "Secure login that keeps users signed in across sessions"
 
 **WRONG:** "Validates CSV format using the FileValidator class in src/validators/"
-**RIGHT:** "Validates uploaded files meet the required format before processing"
+**RIGHT:** "Validates uploaded CSV files against the documented column format before processing, and names the first invalid row"
 
 **WRONG:** "Uses event-driven architecture with message queues for async processing"
 **RIGHT:** "Processes large imports without blocking the user interface"
 
-**WRONG:** "Implements repository pattern with PostgreSQL for data persistence"
-**RIGHT:** "Stores and retrieves user data reliably"
+**RIGHT (outward interface):** "`pets export --format json` writes all pet records as one JSON document to stdout; an unknown `--format` value exits with code 2 and lists the valid values"
+
+**RIGHT (constraint, own requirement):** "The extension runs in VS Code 1.90 or later"

@@ -2,6 +2,17 @@
 
 Best practices for writing effective, maintainable specifications.
 
+## Contents
+
+- [Core Principles](#core-principles)
+- [Writing Goals](#writing-goals)
+- [Writing Features](#writing-features)
+- [Writing Requirements](#writing-requirements)
+- [Writing Change Requests](#writing-change-requests)
+- [Common Mistakes](#common-mistakes)
+- [Terminology Consistency](#terminology-consistency)
+- [Review Checklist](#review-checklist)
+
 ## Core Principles
 
 ### 1. User-Focused
@@ -22,7 +33,7 @@ the database with a WHERE clause.
 
 ### 2. Implementation-Agnostic
 
-Describe WHAT the system should do, not HOW it should be implemented.
+Describe WHAT the system should do, not HOW it should be implemented. WHAT includes the product's outward interfaces (commands and flags, APIs, file formats, limits, error messages); HOW is the internals (modules, classes, internally used libraries, algorithms, schema). A prescribed platform, technology or architectural boundary is a constraint and becomes a requirement of its own. Full rule: `spec-rules.md` → WHAT, not HOW.
 
 **Good:**
 ```markdown
@@ -41,7 +52,7 @@ Every requirement should have clear, measurable acceptance criteria.
 
 **Good:**
 ```markdown
-- [ ] Given a pet with status QUARANTINE, when a user attempts to add it to cart, then the system displays error "Pet not available for sale" and the cart remains unchanged
+- [ ] AC1: Given a pet with status QUARANTINE, when a user attempts to add it to cart, then the system displays error "Pet not available for sale" and the cart remains unchanged
 ```
 
 **Avoid:**
@@ -72,6 +83,8 @@ Goals define strategic business objectives.
 [YAML frontmatter]
 ---
 
+# [Goal Title]
+
 ## Overview
 [1-2 paragraphs explaining the goal's purpose and business value]
 
@@ -95,6 +108,8 @@ Goals define strategic business objectives.
 ### Example
 
 ```markdown
+# Animal Welfare Compliance
+
 ## Overview
 Enable pet stores to maintain healthy, well-cared-for animals while
 ensuring compliance with local animal welfare regulations.
@@ -140,8 +155,9 @@ As a **[user role]**, I want **[capability]** so that **[benefit]**.
 |---------|-------------|
 | [ID] | [Rule description] |
 
-## Related Entities
-- **[Entity]**: [How it relates to this feature]
+## Acceptance Criteria
+- [ ] AC1: [Observable outcome that shows the feature works]
+- [ ] AC2: [Another observable outcome]
 ```
 
 ### Tips
@@ -149,7 +165,10 @@ As a **[user role]**, I want **[capability]** so that **[benefit]**.
 - One clear user story per feature
 - Explicitly state what's out of scope
 - Reference business rules by ID
+- Name related specs in the sentence where they matter, with a link; no closing "Related" list
+- Leave out what a parent feature already states
 - For parent features, describe how children relate
+- `## Acceptance Criteria` is required on every feature, parent features included: state its success criteria as checkbox criteria (at least one)
 
 ### Leaf vs Parent Features
 
@@ -176,6 +195,8 @@ Requirements specify conditions that must be satisfied.
 [YAML frontmatter]
 ---
 
+# [Requirement Title]
+
 [One-line requirement statement]
 
 ## Rationale
@@ -186,20 +207,13 @@ Requirements specify conditions that must be satisfied.
 
 ## Acceptance Criteria
 
-- [ ] Given [precondition], when [action], then [expected outcome]
-- [ ] Given [precondition], when [action], then [expected outcome]
-- [ ] Given [alternative precondition], when [action], then [expected outcome]
+- [ ] AC1: Given [precondition], when [action], then [expected outcome]
+- [ ] AC2: Given [precondition], when [action], then [expected outcome]
+- [ ] AC3: Given [alternative precondition], when [action], then [expected outcome]
 
 ## Edge Cases
 - [Edge case 1 and expected behavior]
 - [Edge case 2 and expected behavior]
-
-## Related
-### Goals
-- [Link to related goals]
-
-### Features
-- [Link to related features]
 ```
 
 ### Checkbox States for Acceptance Criteria
@@ -207,17 +221,23 @@ Requirements specify conditions that must be satisfied.
 | Syntax | Meaning |
 |--------|---------|
 | `[ ]` | Open / unchecked |
-| `[x]` | Done / verified |
+| `[x]` | Done (confirmed by a person) |
+| `[f]` | Failed |
 | `[~]` | In progress |
 | `[>]` | Deferred |
 | `[-]` | Canceled |
 | `[!]` | Important |
 
+Agent rules: `[~]` only on evidence (a passing test, or a successful walk of the real product); `[f]` on evidence of failure; `[>]`/`[-]` only when told; `[x]`/`[!]` humans only, never an agent. Exactly these seven markers.
+
 ### Tips
 
+- `## Acceptance Criteria` is required, with at least one checkbox criterion
 - Start with a clear, one-line requirement statement
-- Use checkbox lists with Given/When/Then logic for acceptance criteria
-- Document edge cases explicitly
+- Start each criterion with its label, `AC1: ` (`spec-rules.md` → Labels): code and tests refer to it
+- Use checkbox lists for acceptance criteria; Given/When/Then reads well but is not required
+- Document edge cases explicitly; an undecided one becomes `[OPEN: question?]`, never a guess
+- Goals and the parent feature are known from the tree: don't list them, and don't repeat what the parent states
 - Include rationale to explain the "why"
 
 ### Good Requirement Statements
@@ -239,6 +259,38 @@ Implement validation in the checkout flow.  # Implementation detail
 
 Make sure pets can't be sold when they shouldn't be.  # Ambiguous
 ```
+
+---
+
+## Writing Change Requests
+
+A CR changes the agreed text of a locked Feature or Requirement (new behaviour that only extends it is a draft child instead). Its body is what a later merge works into the parent.
+
+### Structure
+
+```markdown
+---
+[YAML frontmatter from render-new]
+---
+
+# [CR Title]
+
+## Change
+[What changes in the parent's agreed text: the current statement and what replaces it, or what is retired and why. User-facing behaviour only.]
+
+## Rationale
+[Why the change is needed; stays in the CR, not merged]
+
+## Acceptance Criteria
+- [ ] AC1: [New criterion the parent gains]
+- [ ] AC2: [Replacing criterion] (replaces "<old criterion text, with its label>")
+```
+
+### Tips
+
+- `## Acceptance Criteria` is required, with at least one criterion: the new criteria and the ones that replace existing parent criteria, each marked `(replaces "<old criterion text>")` with the old text quoted. On merge they join the parent's list.
+- A deprecation CR (`--change-type deprecation`) says what is retired; its criteria describe the behaviour being gone (e.g. "- [ ] AC1: The pet export command no longer exists and `--help` no longer lists it"). Implementing it means removing the code.
+- No `description` or `changes` frontmatter on CRs.
 
 ---
 
@@ -272,14 +324,15 @@ The system responds to search queries within 500ms for 95th percentile.
 ### 3. Missing Traceability
 
 **Wrong:**
-```markdown
-# Requirement without linking to parent feature
+```
+speclan/requirements/R-2046-csv-import/R-2046-csv-import.md   # floating, no parent feature
 ```
 
-**Right:**
-```yaml
-feature: F-1049
+**Right:** nest the requirement in its feature's directory; the directory is the traceability link.
 ```
+speclan/features/F-1049-pet-management/requirements/R-2046-csv-import/R-2046-csv-import.md
+```
+`feature:` is a legacy-only key, never written in OKF trees.
 
 ### 4. Incomplete Edge Cases
 
@@ -320,13 +373,16 @@ Create a project glossary for domain-specific terms.
 
 Before finalizing a specification:
 
-- [ ] Uses user-focused, non-technical language
-- [ ] Implementation-agnostic (describes WHAT, not HOW)
+- [ ] Uses user-focused language
+- [ ] Implementation-agnostic (describes WHAT, incl. outward interfaces; no internals)
+- [ ] Starts with `# Title`; Features, Requirements and CRs have `## Acceptance Criteria` with at least one criterion
 - [ ] All required YAML fields present
-- [ ] Linked to parent/child entities
-- [ ] Acceptance criteria are testable
+- [ ] In the right place: a part of what its parent describes, and everything above is true for it
+- [ ] Contradicts no ancestor, sibling or linked spec, and repeats no ancestor's statement
+- [ ] Undecided points are marked `[OPEN: …?]` or listed under `## Open Questions`; best settled before `approved`
+- [ ] Acceptance criteria are testable and labelled `AC<n>: `, no number twice
 - [ ] Edge cases documented
 - [ ] Consistent terminology
 - [ ] No ambiguous words (should, might, could, appropriate)
-- [ ] Dates and timestamps in ISO-8601 format
+- [ ] Legacy `created`/`updated` as `YYYY-MM-DD` dates
 - [ ] File naming follows convention

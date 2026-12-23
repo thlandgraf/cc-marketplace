@@ -2,6 +2,21 @@
 
 Per-technique agent prompt templates for Phase 2 of the brainstorm-plus pipeline. Each subagent starts fresh with no conversation context, so every prompt is fully self-contained — it carries the thought, classification, anchor, and project summary verbatim.
 
+## Contents
+
+- [Canonical technique list](#canonical-technique-list)
+- [Common prompt header](#common-prompt-header)
+- [Common output format](#common-output-format)
+- [SCAMPER](#scamper)
+- [Crazy 8s](#crazy-8s)
+- [Reverse Brainstorming](#reverse-brainstorming)
+- [Constraint-Based](#constraint-based)
+- [First Principles](#first-principles)
+- [Analogy / Cross-Domain](#analogy--cross-domain)
+- [Six Thinking Hats](#six-thinking-hats)
+- [Random Input](#random-input)
+- [Technique → agent prompt filling](#technique--agent-prompt-filling)
+
 ## Canonical technique list
 
 | Name (flag) | Label | Best for | Anchor required? |
@@ -31,7 +46,7 @@ You are running a brainstorming session using the {TECHNIQUE_LABEL} technique.
 - **Anchor**: {ANCHOR}
 - **Project summary**: {PROJECT_SUMMARY}
 
-Your job is to apply the {TECHNIQUE_LABEL} technique to the thought and produce 4–8 distinct ideas. This is a SPECIFICATION-level brainstorm, so stay at the level of goals, features, requirements, and user outcomes — do NOT produce implementation details (no tech stacks, no library names, no code, no architecture patterns).
+Your job is to apply the {TECHNIQUE_LABEL} technique to the thought and produce 4–8 distinct ideas. This is a SPECIFICATION-level brainstorm, so stay at the level of goals, features, requirements, and user outcomes — do NOT produce implementation details (no internal tech stacks, no library names, no code, no architecture patterns). Outward-facing interfaces (commands, APIs, file formats, limits) are fine, and so is a platform or technology the thought itself prescribes as a constraint.
 ```
 
 ## Common output format

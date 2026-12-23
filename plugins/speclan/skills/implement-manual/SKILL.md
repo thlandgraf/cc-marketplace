@@ -1,12 +1,21 @@
 ---
-name: SPECLAN Implement Manual
+name: implement-manual
 description: >-
-  This skill should be used when the user asks to "implement next feature",
-  "implement manual", "continue implementation", "implement-manual",
-  "pick up the plan", "implement from plan", or wants to implement the next
-  undone item from a manual implementation plan file. Picks up a plan
-  file created by the plan-manual skill and implements items one at a time.
-version: 0.6.0
+  Implements the next open item of a manual implementation plan
+  (speclan/.local/plans/*.plan.md, made by plan-manual) and moves its status.
+  Use when the user asks to "implement next feature", "continue implementation",
+  "pick up the plan" or "implement from plan".
+argument-hint: "[plan file]"
+allowed-tools:
+  - Read
+  - Glob
+  - Grep
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/speclan-format/scripts/detect-speclan.mjs" *)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/speclan-query/scripts/query.mjs" *)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-frontmatter.mjs" read *)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-frontmatter.mjs" read-many *)
+metadata:
+  version: "0.6.0"
 ---
 
 # SPECLAN Implement Manual
@@ -63,6 +72,8 @@ Each checkbox line has a **markdown link sub-bullet** below it containing the sp
 8. Mark items `[?]` in plan file
 
 ## Step 1: Find Plan Files
+
+If the user gave a plan file as the argument, use it and go to Step 3. Otherwise:
 
 ```bash
 SPECLAN_DIR="./speclan"
@@ -121,12 +132,39 @@ If the user agrees, delete the plan file. Then **STOP**.
 
 ## Step 4: Mark as In-Development
 
+### First: settle open questions, while the specs are still unlocked
+
+Moving a spec to `in-development` locks its text, so do this before any change below. Search the specs of this work unit and their ancestor features for open questions (Grep `\[OPEN:|^## Open Questions`), and read these specs for gaps and contradictions that the implementation would run into. If there are any that bear on this work:
+
+1. For each, look through the related specs and propose the best solution, marked **recommended**, with the reason and the specs it rests on, plus real alternatives (`${CLAUDE_PLUGIN_ROOT}/skills/speclan-format/references/spec-rules.md` → Using a spec with open questions).
+2. Ask the user with AskUserQuestion, the recommended answer first. If you cannot ask, stop here with the questions and recommendations: change no mark, no status and no code.
+3. Write each accepted answer into the spec as ordinary text, with a criterion where it can be checked, and remove the question in the same edit (`${CLAUDE_PLUGIN_ROOT}/skills/speclan-format/references/spec-rules.md → When a question is answered`). A locked ancestor takes a Change Request instead.
+4. If the user leaves a question open and wants to go on, implement what doesn't depend on it, and name in the final report what does.
+
+### Then: label the criteria
+
+If the acceptance criteria of a spec in this work unit have no `AC<n>: ` labels, add them in the current order, markers and text untouched (`${CLAUDE_PLUGIN_ROOT}/skills/speclan-format/references/spec-rules.md` → Labels). Code and tests refer to them.
+
+### Then: set the marks and statuses
+
 Update the plan file checkboxes from `[ ]` to `[~]`:
 
 **Mode A**: Mark the feature AND all its `[ ]` children as `[~]`.
 **Mode B**: Mark only the individual `[ ]` item as `[~]`.
 
-Also set `status: in-development` in the SPECLAN spec file frontmatter for all items being marked `[~]`.
+Also move every spec being marked `[~]` to `in-development` with the frontmatter helper. First read each spec's status:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-frontmatter.mjs" read <spec file> </dev/null   # → data.lifecycle.status
+```
+
+Proceed only if it is `approved`, or it is `in-development` and this is the resume of a `[~]` plan item. Otherwise stop and tell the user the spec's status (the helper alone does not catch every case: `released` or `under-test` → `in-development` is a valid backward move inside the locked zone). Then set the status; the helper works in both tree formats (legacy and OKF), writes the status keys and, in OKF, the history entry, and enforces the move rules:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-frontmatter.mjs" set-status <spec file> in-development --by "claude-code/<model>"
+```
+
+Never edit `status:` / `x-speclan-status:` by hand. Only `approved` specs are implemented: if the helper refuses (e.g. `STATUS_TRANSITION_INVALID` for a spec that is still `draft` or `review`), stop and tell the user which spec is not approved yet, instead of implementing it.
 
 (If resuming a `[~]` item, the marks and statuses are already correct — no change needed.)
 
@@ -178,8 +216,8 @@ The user provides free-text instructions, or "none" to proceed without additiona
 The plan file contains spec file paths in markdown link sub-bullets directly below each checkbox line. For example:
 
 ```
-  - [ ] [R-0266] Bottom-Up Layered Layout
-    - [R-0266](speclan/features/F-0297-.../R-0266-bottom-up-layered-layout.md)
+  - [ ] [R-0266] Free Slot Calendar
+    - [R-0266](speclan/features/F-0297-.../R-0266-free-slot-calendar.md)
 ```
 
 Extract the path from inside the parentheses `(...)` of each link sub-bullet. Then read each spec file.
@@ -193,7 +231,7 @@ Extract the path from inside the parentheses `(...)` of each link sub-bullet. Th
 1. The individual item's spec (from its link sub-bullet)
 2. The parent feature's spec (from the feature's link sub-bullet, for context)
 
-Do NOT skip any spec files. Every spec contains acceptance criteria and technical details essential for correct implementation.
+Do NOT skip any spec files. Every spec contains acceptance criteria and scope essential for correct implementation.
 
 ### Discover Specification Context
 
@@ -201,11 +239,17 @@ After reading the item specs, discover and read the broader context to understan
 
 **Ancestors** — walk up the directory tree from each spec file path. Each parent directory matching `F-XXXX-*` or `R-XXXX-*` is an ancestor entity. Find and read its spec file (the `*.md` file with the same name as the directory). For example, given:
 ```
-speclan/features/F-8512-speclannet/F-0212-online-help/F-1680-speclan-plugin/F-1680-speclan-plugin.md
+speclan/features/F-1049-pet-management/F-1807-pet-status/F-1862-quarantine/F-1862-quarantine.md
 ```
-The ancestors are F-8512 (speclannet) and F-0212 (online-help) — read both specs to understand what system this feature belongs to and what "online-help" means in context.
+The ancestors are F-1049 (pet-management) and F-1807 (pet-status) — read both specs to understand what system this feature belongs to and what "pet-status" means in context.
 
-**References** — scan each spec body for markdown links to other specs (e.g., `[R-1496](../R-1496-hover-tooltips/R-1496-hover-tooltips.md)`). Read referenced specs to understand cross-cutting concerns, dependencies, and related functionality that the implementation must integrate with.
+**References** — scan each spec body for markdown links to other specs (e.g., `[R-1496](../R-1496-reminder-messages/R-1496-reminder-messages.md)`). Read referenced specs to understand cross-cutting concerns, dependencies, and related functionality that the implementation must integrate with.
+
+**Goals and product-wide rules** — read the goals of the spec and of its ancestors (they say why; they are not something to implement), and the product-wide root feature if the tree has one.
+
+**What ancestors state applies here**, whatever their status (except `deprecated`), even when the item doesn't repeat it.
+
+**Stop on open points found now.** If a contradiction or gap turns up only here, don't guess and don't pick a side: ask as in Step 4, with a recommended answer. The spec is locked by now, so an accepted answer that changes its text goes into a Change Request.
 
 ### Implement
 
@@ -213,7 +257,11 @@ Build a step-by-step implementation plan.
 
 **For requirements**: Build new functionality as described in the spec.
 
-**For change requests**: The CR spec references the entity it modifies (via `feature:` or `requirement:` frontmatter). Read the parent entity's spec to understand the original design. Search the codebase for the existing implementation of that functionality. Alter the existing code as described in the CR spec — do NOT rebuild from scratch.
+**For change requests**: The CR spec references the entity it modifies (its parent ID: `spec-frontmatter.mjs read <CR file>` → `data.decoded.parentId`, in both tree formats; the parent is also the spec two directories above `change-requests/`). Read the parent entity's spec to understand the original design. Search the codebase for the existing implementation of that functionality. Alter the existing code as described in the CR spec — do NOT rebuild from scratch.
+
+**For deprecation CRs** (`changeType: deprecation`, `data.decoded.changeType`): implementing the CR means **removing** the retired behaviour from the code (and its tests), not adding anything. The spec text stays as it is; the user merges the CR afterwards (`speclan-format` → `references/helper-commands.md` → Finishing a Change Request), which retires the parent.
+
+**Tests:** Refer to a criterion by spec ID and label in the test's name or a comment (`R-1234 AC2`), so that it can be found again. For a change request use the CR's ID (`CR-0042 AC1`); the merge replaces it by the parent's.
 
 Combine spec content with user's instructions from Step 5.
 
@@ -221,8 +269,14 @@ Combine spec content with user's instructions from Step 5.
 
 After implementation is complete, update the SPECLAN spec file frontmatter:
 
-**Mode A**: Set `status: under-test` in the feature spec AND all implemented requirement/CR specs.
-**Mode B**: Set `status: under-test` in the individual item's spec only.
+**Mode A**: Move the feature spec AND all implemented requirement/CR specs to `under-test`.
+**Mode B**: Move only the individual item's spec to `under-test`.
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-frontmatter.mjs" set-status <spec file> under-test --by "claude-code/<model>"
+```
+
+Before the status move, set `[~]` on each acceptance criterion that a passing test (or a successful walk of the real product) proves. This is a checkbox-marker edit, allowed on locked specs without a CR, in both formats. A criterion with evidence that it is **not** met (a failing test you could not fix, behaviour that contradicts it) gets `[f]`; fix the code and re-test first where you can. Leave the others `[ ]` and name them and why. Run `set-status … under-test` only when every criterion is `[~]` or the open ones are named as not provable by an agent (human-only judgement, no test possible); with an `[f]` criterion the spec stays `in-development`. Never `[x]`/`[!]` (a human confirmation), never `[>]`/`[-]` unless the user said so, and never `released`.
 
 ## Step 8: Mark as In-Review
 

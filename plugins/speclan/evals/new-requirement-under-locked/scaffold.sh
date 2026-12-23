@@ -1,0 +1,154 @@
+#!/bin/bash
+# Creates the workspace of this case: a small, made-up project.
+set -euo pipefail
+git init -q
+git config user.email dana@example.com
+git config user.name "Dana Example"
+mkdir -p 'speclan'
+cat > 'speclan/index.md' <<'FIXTURE'
+---
+okf_version: "0.3"
+title: Shop specifications
+description: 'Specifications of the example shop.'
+x-speclan-profile: speclan/0.1
+---
+# Specification Index
+FIXTURE
+mkdir -p 'speclan/goals'
+cat > 'speclan/goals/G-100-sell-online.md' <<'FIXTURE'
+---
+x-speclan-id: G-100
+type: Goal
+title: Sell Online
+status: stable
+x-speclan-status: approved
+x-speclan-owner: dana@example.com
+x-speclan-created: '2026-01-05'
+x-speclan-updated: '2026-01-05'
+---
+
+# Sell Online
+
+## Overview
+
+Customers buy without calling the shop.
+FIXTURE
+mkdir -p 'speclan/features/F-0100-order-list'
+cat > 'speclan/features/F-0100-order-list/F-0100-order-list.md' <<'FIXTURE'
+---
+x-speclan-id: F-0100
+type: Feature
+title: Order List
+status: stable
+x-speclan-status: released
+x-speclan-owner: dana@example.com
+x-speclan-created: '2026-01-05'
+x-speclan-updated: '2026-01-05'
+x-speclan-goals:
+  - G-100
+---
+
+# Order List
+
+## Overview
+
+The shop owner sees every recieved order in one list, newest first.
+
+## Acceptance Criteria
+
+- [ ] Every order is listed with number, date and total
+FIXTURE
+mkdir -p 'speclan/features/F-0100-order-list/requirements/R-0110-filter-by-date'
+cat > 'speclan/features/F-0100-order-list/requirements/R-0110-filter-by-date/R-0110-filter-by-date.md' <<'FIXTURE'
+---
+x-speclan-id: R-0110
+type: Requirement
+title: Filter by Date
+status: stable
+x-speclan-status: released
+x-speclan-owner: dana@example.com
+x-speclan-created: '2026-01-05'
+x-speclan-updated: '2026-01-05'
+---
+
+# Filter by Date
+
+The owner limits the list to a date range.
+
+## Acceptance Criteria
+
+- [ ] Only orders inside the chosen range are shown
+FIXTURE
+mkdir -p 'speclan/features/F-0200-csv-export'
+cat > 'speclan/features/F-0200-csv-export/F-0200-csv-export.md' <<'FIXTURE'
+---
+x-speclan-id: F-0200
+type: Feature
+title: CSV Export
+status: stable
+x-speclan-status: approved
+x-speclan-owner: dana@example.com
+x-speclan-created: '2026-01-05'
+x-speclan-updated: '2026-01-05'
+x-speclan-goals:
+  - G-100
+---
+
+# CSV Export
+
+## Overview
+
+The owner exports orders for the accountant.
+
+## Acceptance Criteria
+
+- [ ] The export holds the orders currently shown
+FIXTURE
+mkdir -p 'speclan/features/F-0200-csv-export/requirements/R-0210-column-headers'
+cat > 'speclan/features/F-0200-csv-export/requirements/R-0210-column-headers/R-0210-column-headers.md' <<'FIXTURE'
+---
+x-speclan-id: R-0210
+type: Requirement
+title: Column Headers
+status: stable
+x-speclan-status: approved
+x-speclan-owner: dana@example.com
+x-speclan-created: '2026-01-05'
+x-speclan-updated: '2026-01-05'
+---
+
+# Column Headers
+
+The first line names the columns.
+
+## Acceptance Criteria
+
+- [ ] The first line holds number, date and total
+FIXTURE
+mkdir -p 'speclan/features/F-0300-gift-cards'
+cat > 'speclan/features/F-0300-gift-cards/F-0300-gift-cards.md' <<'FIXTURE'
+---
+x-speclan-id: F-0300
+type: Feature
+title: Gift Cards
+status: draft
+x-speclan-status: draft
+x-speclan-owner: dana@example.com
+x-speclan-created: '2026-01-05'
+x-speclan-updated: '2026-01-05'
+x-speclan-goals:
+  - G-100
+---
+
+# Gift Cards
+
+## Overview
+
+Customers buy and redeem gift cards.
+
+## Acceptance Criteria
+
+- [ ] A customer can redeem a gift card at checkout
+FIXTURE
+git add -A
+git commit -qm "Fixture"

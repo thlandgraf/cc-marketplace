@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: implement-labels-criteria
+context:
+  scaffold_script: scaffold.sh

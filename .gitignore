@@ -14,3 +14,13 @@ Thumbs.db
 # Logs
 *.log
 tmp/*
+test-specs
+
+# Plugin eval results
+**/evals/results/
+
+# Working notes, local only
+/plans/
+
+# Evals across plugins, local only
+/evals/

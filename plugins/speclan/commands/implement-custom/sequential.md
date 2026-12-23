@@ -1,5 +1,4 @@
 ---
-name: speclan:implement-custom-sequential
 description: >-
   Sequential implementation strategy for custom planfiles. Implements items
   one by one in dependency order with cross-session CLAUDE.md knowledge
@@ -15,10 +14,6 @@ allowed-tools:
   - Glob
   - Grep
   - Agent
-  - AskUserQuestion
-  - EnterPlanMode
-  - ExitPlanMode
-argument-hint: "Use after priming with a SPECLAN custom planfile. Sequential is best for complex plans with strong dependencies between items."
 ---
 
 # Sequential Implementation Strategy
@@ -57,7 +52,7 @@ If `[?]` or `[~]` items exist, skip ordering — handle them first, then return 
 
 Analyze dependencies between all `[ ]` items. For each one, read its spec and look for:
 
-1. **Parent-child** — directory nesting and `feature:` / `parentId:` frontmatter fields. Parents before children.
+1. **Parent-child** — directory nesting, and a CR's `parentId` (from `spec-frontmatter.mjs read` → `decoded`, both formats). Parents before children.
 2. **Cross-references** — markdown links or phrases like "depends on R-XXXX", "requires R-XXXX", "after R-XXXX" in the spec body.
 3. **Logical sequencing** — foundations before consumers (types before services, contracts before implementations, providers before consumers).
 
@@ -92,13 +87,19 @@ Then discover context:
 
 **References** — scan the spec body for markdown links to other specs (`[R-1496](../R-1496-.../R-1496-....md)`). Read referenced specs to understand cross-cutting concerns, dependencies, and integration points the implementation must respect.
 
+**Goals and product-wide rules** — read the goals of the spec and of its ancestors (they say why; they are not something to implement), and the product-wide root feature if the tree has one.
+
+**What ancestors state applies here**, whatever their status (except `deprecated`). 
+
+**Open questions, before Step 2 locks the spec** — if the item or an ancestor has an open question that bears on it (`[OPEN:`, `## Open Questions`), contradicts another spec, or leaves something undecided that you need, don't guess. For each, look through the related specs, propose the best solution marked **recommended** with its reason and sources, and ask the user (`${CLAUDE_PLUGIN_ROOT}/skills/speclan-format/references/spec-rules.md` → Using a spec with open questions). Write an accepted answer into the spec now, while it is still `approved`, as ordinary text in place of the question (`${CLAUDE_PLUGIN_ROOT}/skills/speclan-format/references/spec-rules.md → When a question is answered`); this is the one change to spec content allowed in this command. If the user leaves it open, implement what doesn't depend on it and name in the report what does.
+
 **Prior work** — check for CLAUDE.md files in the code areas you're about to touch. They contain architecture decisions, contracts, and gotchas captured during earlier implementation steps. This is especially important when resuming in a new session.
 
 ### Step 2 — Mark In-Progress
 
 Edit the planfile: change `[ ]` to `[~]` for this item.
 
-If the spec has a `status:` frontmatter field, set it to `in-development`. This status update is the **only** edit allowed on spec files — never change spec content (titles, descriptions, acceptance criteria, scope).
+If the entity is a SPECLAN spec, first read its status: `node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-frontmatter.mjs" read <file> </dev/null` → `data.lifecycle.status`. Stop and tell the user unless it is `approved` (or `in-development` for a resumed `[~]` item). Then move it to `in-development` with `node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-frontmatter.mjs" set-status <file> in-development --by "claude-code/<model>"` (both tree formats; never edit status keys by hand). Besides status changes via set-status and evidence-backed `[~]` markers (Step 6), never change spec content (titles, descriptions, criterion text, scope), except to write in an answer the user accepted in Step 1 and to add missing `AC<n>: ` labels to the criteria, in their current order (`${CLAUDE_PLUGIN_ROOT}/skills/speclan-format/references/spec-rules.md` → Labels).
 
 ### Step 3 — Implement
 
@@ -106,12 +107,14 @@ Build the implementation based on the spec's scope and acceptance criteria. "Imp
 
 **For requirements and features** — build new functionality as described; the requirements belong to a feature so understand its context.
 
-**For change requests** (lines annotated `CHANGE REQUEST: find and alter existing implementation`) — a CR describes changes to existing **code**, not changes to specs. The workflow is:
+**For change requests** (lines annotated `CHANGE REQUEST: find and alter existing implementation`) — a CR changes the agreed spec text, and implementing it means changing the existing **code** to match; merging the CR into the spec is the user's step, not yours. The workflow is:
 1. Read the CR spec to understand what needs to change
 2. Read the parent entity's spec to understand the original design
 3. Search the codebase for the existing **code** that implements the parent entity
 4. Alter that code as the CR describes — do not rebuild from scratch
 5. Leave all spec files (`speclan/**`) untouched — the CR spec stays as-is, the parent spec stays as-is
+
+**For deprecation CRs** (`changeType: deprecation`): implementing the CR means **removing** the retired behaviour from the code (and its tests). The user merges the CR afterwards, which retires the parent spec.
 
 **Logging and tracing** — add structured logging at meaningful boundaries:
 - Service entry/exit with operation name and key parameters
@@ -128,7 +131,7 @@ Create tests for all source code produced in Step 3:
 
 - **Unit tests** for business logic and pure functions
 - **Integration tests** for service boundaries, external interactions, and anything the spec's acceptance criteria describe as observable behavior
-- Map acceptance criteria (`Given...When...Then`) directly to test cases where possible
+- Map each acceptance criterion directly to test cases where possible. Refer to a criterion by spec ID and label in the test's name or a comment (`R-1234 AC2`), so that it can be found again. For a change request use the CR's ID (`CR-0042 AC1`)
 - Match the project's testing framework and conventions
 
 Run the tests. Fix failures before proceeding.
@@ -136,7 +139,7 @@ Run the tests. Fix failures before proceeding.
 ### Step 5 — Verify Against Spec
 
 Walk through each acceptance criterion in the spec:
-- For each `Given...When...Then`, confirm the implementation and tests cover it
+- For each criterion, confirm the implementation and tests cover it
 - For each scope item, confirm it exists in the code
 - For change requests, confirm the existing **code** behavior was changed as the CR describes (not just new code added alongside, and not the spec altered)
 
@@ -144,9 +147,14 @@ If gaps exist, fix them in the **source code** and re-run tests.
 
 ### Step 6 — Mark for Review
 
-Edit the planfile: change `[~]` to `[?]` for this item.
+Edit the planfile: change `[~]` to `[?]` for this item (for a SPECLAN spec only once it passed the under-test gate below).
 
-If the spec has a `status:` frontmatter field, set it to `under-test`.
+If the entity is a SPECLAN spec, first update its criterion markers (checkbox-marker edits, allowed on locked specs without a CR):
+- `[~]` on each acceptance criterion that a passing test (or a successful walk of the real product) proves;
+- `[f]` on a criterion with evidence that it is not met (a failing test you could not fix); fix the code and re-test first where you can;
+- leave the others `[ ]`, and name them and why.
+
+Then the **under-test gate**: run `node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-frontmatter.mjs" set-status <file> under-test --by "claude-code/<model>"` only when every criterion is `[~]` or the open ones are named as not provable by an agent (human-only judgement, or no end-to-end or unit test possible). Otherwise, and whenever a criterion is `[f]`, the spec stays `in-development`: report what is missing instead, and keep the planfile item at `[~]`. Never `released`; never `[x]`/`[!]` (a human confirmation); never `[>]`/`[-]` unless the user said so.
 
 ### Step 7 — Capture Concepts in CLAUDE.md (near the code)
 

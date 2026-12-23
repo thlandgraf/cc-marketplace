@@ -1,9 +1,21 @@
 {
   "name": "speclan-engineering",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Companion to the speclan plugin for interactively crafting SPECLAN specifications (Goals, Features, Requirements, Change Requests) with Claude Code instead of authoring them by hand",
   "author": {
     "name": "Thomas Landgraf",
     "email": "tl@digital-dividend.de"
-  }
+  },
+  "repository": "https://github.com/thlandgraf/cc-marketplace",
+  "license": "MIT",
+  "keywords": [
+    "speclan",
+    "specifications",
+    "requirements-engineering",
+    "authoring",
+    "elicitation"
+  ],
+  "dependencies": [
+    "speclan"
+  ]
 }

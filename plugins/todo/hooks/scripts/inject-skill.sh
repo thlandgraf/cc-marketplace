@@ -1,18 +1,21 @@
 #!/bin/bash
-# Todo Skill Injection Hook
-# Injects todo-format skill reference when accessing todo files
+# Todo Skill Injection Hook (PreToolUse, Read|Write|Edit)
+# Points Claude at the todo-format skill when it touches a todo task file.
 
-# Get file path from tool input
-FILE_PATH=$(echo "$CLAUDE_TOOL_INPUT" | jq -r '.file_path // .path // ""' 2>/dev/null)
+# Claude Code passes the tool call as JSON on stdin.
+FILE_PATH=$(jq -r '.tool_input.file_path // .tool_input.path // ""' 2>/dev/null)
 
-# Check if this is a todo file
-if [[ "$FILE_PATH" == */todo/open/* ]] || [[ "$FILE_PATH" == */todo/wip/* ]] || [[ "$FILE_PATH" == */todo/done/* ]]; then
-  cat << 'EOF'
+case "$FILE_PATH" in
+  */todo/open/* | */todo/wip/* | */todo/done/*)
+    # additionalContext reaches Claude; systemMessage is only shown to the user.
+    cat << 'EOF'
 {
-  "continue": true,
-  "systemMessage": "Working with todo task file. Apply 'Todo Format' skill: use header format (Status/Priority/Assignee/Created/Branch), maintain Tasks checklist with [ ]/[x], log work in Implementation Log with timestamps (YYYY-MM-DD HH:MM), reference dependencies by ID only."
+  "hookSpecificOutput": {
+    "hookEventName": "PreToolUse",
+    "additionalContext": "Working with a todo task file. Follow the todo:todo-format skill: header format (Status/Priority/Assignee/Created/Branch), Tasks checklist with [ ]/[x], Implementation Log entries with timestamps (YYYY-MM-DD HH:MM), dependencies by ID only."
+  }
 }
 EOF
-else
-  echo '{"continue": true}'
-fi
+    ;;
+esac
+exit 0

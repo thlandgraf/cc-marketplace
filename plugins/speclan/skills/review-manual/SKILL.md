@@ -1,13 +1,21 @@
 ---
-name: SPECLAN Review Manual
+name: review-manual
 description: >-
-  This skill should be used when the user asks to "review plan",
-  "review implementations", "review manual", "review-manual",
-  "review from plan", "check all implementations", or wants to review
-  all in-review items from a manual implementation plan file. Picks up a
-  plan file created by the plan-manual skill and reviews ALL [?] items
-  at once, verifying spec compliance and code quality.
-version: 0.8.0
+  Reviews all in-review [?] items of a manual implementation plan at once
+  against their specs and for code quality, and marks accepted ones done. Use
+  when the user asks to "review the plan", "review implementations" or "check
+  all implementations" from a plan file.
+argument-hint: "[plan file]"
+allowed-tools:
+  - Read
+  - Glob
+  - Grep
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/speclan-format/scripts/detect-speclan.mjs" *)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/speclan-query/scripts/query.mjs" *)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-frontmatter.mjs" read *)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-frontmatter.mjs" read-many *)
+metadata:
+  version: "0.8.0"
 ---
 
 # SPECLAN Review Manual
@@ -57,6 +65,8 @@ Each checkbox line has a **markdown link sub-bullet** below it containing the sp
 
 ## Step 1: Find Plan Files
 
+If the user gave a plan file as the argument, use it and go to Step 3. Otherwise:
+
 ```bash
 SPECLAN_DIR="./speclan"
 PLANS_DIR="$SPECLAN_DIR/.local/plans"
@@ -87,10 +97,10 @@ Read the selected plan file. Parse the checkbox hierarchy and collect every `[?]
 
 **Example:** Given this plan:
 ```
-- [?] [F-0297] SVG Rendering          ← counted as [?] item #1
-  - [x] [R-0266] Layout               ← skipped (already [x])
-  - [?] [R-0754] Arrow Connections     ← counted as [?] item #2
-  - [?] [R-1496] Hover Tooltips       ← counted as [?] item #3
+- [?] [F-0297] Appointment Booking    ← counted as [?] item #1
+  - [x] [R-0266] Free Slot Calendar   ← skipped (already [x])
+  - [?] [R-0754] Booking Confirmation  ← counted as [?] item #2
+  - [?] [R-1496] Reminder Messages    ← counted as [?] item #3
   - [?] [R-1635] Package Delivery     ← counted as [?] item #4
 ```
 The review scope is **4 items**: F-0297, R-0754, R-1496, R-1635. Read all 4 specs, verify all 4, mark all 4 as `[x]`.
@@ -118,13 +128,21 @@ Use `EnterPlanMode`. All subsequent steps (5–7) run in plan mode to research a
 For every `[?]` item collected in Step 3, extract the spec file path from inside the parentheses `(...)` of its markdown link sub-bullet. For example:
 
 ```
-  - [?] [R-0266] Bottom-Up Layered Layout
-    - [R-0266](speclan/features/F-0297-.../R-0266-bottom-up-layered-layout.md)
+  - [?] [R-0266] Free Slot Calendar
+    - [R-0266](speclan/features/F-0297-.../R-0266-free-slot-calendar.md)
 ```
 
 Read every spec file. Do NOT skip any.
 
-From each spec, extract all acceptance criteria — the `- [ ] Given...When...Then...` lines. These are the verification targets for Step 8.
+From each spec, extract every checkbox line under its `## Acceptance Criteria` heading, whatever its wording (Given/When/Then is common but not required), and sort by marker:
+
+| Marker | In Step 8 |
+|---|---|
+| `[ ]` open, `[~]` in progress, `[f]` failed, `[!]` important | **verify** (after implement-manual most criteria are `[~]`) |
+| `[x]` done | report as already confirmed by a person; not re-verified |
+| `[>]` deferred, `[-]` canceled | skip; list them as skipped |
+
+The criteria to verify are the targets for Step 8.
 
 ### Discover Specification Context
 
@@ -132,11 +150,17 @@ After reading the item specs, discover and read the broader context to understan
 
 **Ancestors** — walk up the directory tree from each spec file path. Each parent directory matching `F-XXXX-*` or `R-XXXX-*` is an ancestor entity. Find and read its spec file (the `*.md` file with the same name as the directory). For example, given:
 ```
-speclan/features/F-8512-speclannet/F-0212-online-help/F-1680-speclan-plugin/F-1680-speclan-plugin.md
+speclan/features/F-1049-pet-management/F-1807-pet-status/F-1862-quarantine/F-1862-quarantine.md
 ```
-The ancestors are F-8512 (speclannet) and F-0212 (online-help) — read both specs to understand the broader system context.
+The ancestors are F-1049 (pet-management) and F-1807 (pet-status) — read both specs to understand the broader system context.
 
-**References** — scan each spec body for markdown links to other specs (e.g., `[R-1496](../R-1496-hover-tooltips/R-1496-hover-tooltips.md)`). Read referenced specs to understand cross-cutting concerns and dependencies relevant to the review.
+**References** — scan each spec body for markdown links to other specs (e.g., `[R-1496](../R-1496-reminder-messages/R-1496-reminder-messages.md)`). Read referenced specs to understand cross-cutting concerns and dependencies relevant to the review.
+
+**Goals and product-wide rules** — read the goals of the spec and of its ancestors (they say why; they are not something to implement), and the product-wide root feature if the tree has one.
+
+**What ancestors state applies here**, whatever their status (except `deprecated`): code that breaks an ancestor's statement is a finding. If two specs contradict each other, report both places with a proposal instead of judging the code by one of them.
+
+**Open questions** (`[OPEN:`, `## Open Questions`) in these specs or their ancestors that bear on the review: list them in the report. Say how the code decided each one, give your **recommended** answer with its reason and sources, and ask the user in Step 10 (`${CLAUDE_PLUGIN_ROOT}/skills/speclan-format/references/spec-rules.md` → Using a spec with open questions). A criterion that depends on an open question is not PASS until the user has settled it. This skill doesn't edit specs, and they are locked: propose a Change Request for an accepted answer.
 
 ## Step 6: Identify Implementation Files
 
@@ -144,10 +168,11 @@ Determine which source files to review across the entire scope. Use two strategi
 
 **Strategy 1 — Git-based discovery:**
 
-Extract the `updated` date from spec YAML frontmatter and find changed files:
+Take the spec's `updated` date via the frontmatter helper (legacy `updated`, OKF `x-speclan-updated`; `decoded.updated` in both) and find changed files:
 
 ```bash
-SINCE_DATE=$(grep -m1 '^updated:' path/to/spec.md | awk -F"'" '{print $2}')
+SINCE_DATE=$(node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-frontmatter.mjs" read path/to/spec.md </dev/null \
+  | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).data.decoded.updated ?? ""))')
 git log --since="$SINCE_DATE" --diff-filter=ACMR --name-only --pretty=format:"" | sort -u
 ```
 
@@ -166,7 +191,8 @@ Present the review plan for user approval:
 ### Items to Review ({count} specs)
 
 - [F-XXXX] Feature Title
-- [R-AAAA] Requirement Title ({n} acceptance criteria)
+- [F-XXXX] Feature Title ({n} acceptance criteria)
+- [R-AAAA] Requirement Title ({n} to verify, {c} confirmed, {s} skipped)
 - [R-BBBB] Requirement Title ({n} acceptance criteria)
 - [CR-CCCC] CR Title ({n} acceptance criteria)
 
@@ -186,9 +212,9 @@ Exit plan mode after user approves.
 
 ### Spec Compliance (primary, blocking)
 
-Verify every acceptance criterion collected in Step 5 — across ALL `[?]` specs. For each criterion:
+Verify every acceptance criterion collected for verification in Step 5 — across ALL `[?]` specs, features included. For each criterion:
 
-1. Parse the Given/When/Then statement to understand what must be true
+1. Read the criterion to understand what must be true; name it by spec ID and label (`R-1234 AC2`) in the report
 2. Search the implementation files for code that satisfies the criterion
 3. Assess whether the implementation fulfills the criterion
 4. Record verdict: **PASS** / **FAIL** / **PARTIAL** with evidence (file:line references)
@@ -237,15 +263,17 @@ Report findings categorized as Critical/Major/Minor with file:line evidence.
 |---|------------------------------|---------|----------|
 | 1 | Given X, When Y, Then Z      | PASS    | file.ts:45 |
 | 2 | Given A, When B, Then C      | FAIL    | Not found |
+| 3 | Exports keep the sort order  | CONFIRMED | `[x]` set by a person |
+| 4 | Offline mode                 | SKIPPED | `[>]` deferred |
 
 #### [R-BBBB] Requirement Title
 | # | Acceptance Criterion (short) | Verdict | Evidence |
 |---|------------------------------|---------|----------|
 | 1 | Given D, When E, Then F      | PASS    | file.ts:23 |
 
-(one section per requirement/CR)
+(one section per feature/requirement/CR)
 
-**Overall: {pass_count}/{total} criteria passed.**
+**Overall: {pass_count}/{total} verified criteria passed** ({confirmed} already confirmed, {skipped} skipped).
 
 ### Code Hygiene (Advisory)
 

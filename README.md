@@ -33,22 +33,27 @@ Claude Code helper for the [SPECLAN](https://marketplace.visualstudio.com/items?
 | **Speckit → Speclan** | Convert speckit specifications to SPECLAN format |
 | **Speclan → Speckit** | Inject approved SPECLAN specs into speckit commands |
 
-#### Commands
+#### Skills
 
-| Command | Description |
-|---------|-------------|
-| `/speclan:ask` | Ask about any SPECLAN entity — get holistic context with hierarchy, relationships, and status |
-| `/speclan:grill` | Grill the user on a spec — one-question-at-a-time interview that reduces ambiguities, clarifies contradictions, and closes definition gaps before approval (`--language` for non-English sessions) |
-| `/speclan:status` | Check project setup, installed plugins, and spec statistics |
-| `/speclan:sync` | Sync session work to SPECLAN specs - identifies implemented features |
+Type `/speclan:<name>`, or just ask: Claude starts most of them by itself. See the [plugin README](plugins/speclan/README.md) for hooks, permissions and requirements.
+
+| Skill | Description |
+|-------|-------------|
+| `/speclan:ask` | Answer spec questions with full context: hierarchy, relationships, status |
+| `/speclan:grill` | One-question-at-a-time interview that removes ambiguities, contradictions and gaps before approval (`--language` for other languages) |
+| `/speclan:status` | Check project setup, tree format and spec statistics |
+| `/speclan:check-speclan-tree` | Check the tree for structural, naming, ID and link problems |
+| `/speclan:sync-from-session` | Turn session work into specs (`--dry-run` to preview) |
 | `/speclan:plan-manual` | Create a manual implementation plan from approved specs |
 | `/speclan:implement-manual` | Implement the next pending item from a manual plan |
-| `/speclan:review-manual` | Review all in-review items, verify spec compliance and code quality |
-| `/speclan:from-bmad` | Convert BMAD planning artifacts (PRD, Epics, Architecture) to SPECLAN format |
-| `/speclan:to-bmad` | Generate BMAD-standard PRD using BMAD's native PRD creation workflow |
-| `/speclan:to-bmad-prd` | Generate BMAD-standard PRD using standalone converter (no BMAD skills required) |
-| `/speclan:from-speckit` | Convert speckit specs to SPECLAN format |
-| `/speclan:to-speckit` | Inject approved SPECLAN Features into speckit |
+| `/speclan:review-manual` | Review all in-review items for spec compliance and code quality |
+| `/speclan:implement-custom:sequential` | Work through a custom plan file item by item |
+| `/speclan:from-bmad`, `/speclan:from-speckit` | Import BMAD planning artifacts or speckit specs (typed only) |
+| `/speclan:to-bmad`, `/speclan:to-bmad-prd` | Generate a BMAD PRD with BMAD's own workflow, or standalone (typed only) |
+| `/speclan:merge-cr` | Merge finished Change Requests into their spec, with `--update-codebase` also the references in code (typed only) |
+| `/speclan:fan-out` | Split a spec that has outgrown its level (typed only) |
+| `/speclan:to-speckit` | Hand approved features to speckit (typed only) |
+| `speclan-format`, `speclan-query`, `speclan-id-generator` | Format rules, queries and IDs that Claude uses by itself |
 
 #### Agents
 
@@ -62,26 +67,13 @@ Claude Code helper for the [SPECLAN](https://marketplace.visualstudio.com/items?
 | `code-hygiene-reviewer` | Review code structure, naming, duplication, dead code, type safety |
 | `architecture-reviewer` | Review design patterns, SOLID principles, coupling, module boundaries |
 
-#### Skills
-
-| Skill | Description |
-|-------|-------------|
-| `speclan-format` | Foundational knowledge for all speclan/ file operations |
-| `speclan-query` | Query specs by type, status, or parent relationship (JSON output) |
-| `speclan-id-generator` | Collision-free random ID generation for SPECLAN entities |
-| `ask` | Answer spec questions with full context — hierarchy, relationships, status |
-| `grill` | Interview workflow that questions a spec's ambiguities, contradictions, and gaps, applying agreed fixes to the spec |
-| `sync-from-session` | Workflow for capturing session work as SPECLAN specs |
-| `plan-manual` | Create manual implementation plans from approved specs |
-| `implement-manual` | Implement next item from a manual plan (plan → implement → review) |
-| `review-manual` | Review all in-review items, verify spec compliance and code quality |
-
 #### Hooks
 
 | Event | Behavior |
 |-------|----------|
-| `SessionStart` | Detects speclan/ directory, counts specs, checks plugin dependencies |
-| `PreToolUse` (Write/Edit) | Guards locked specs - blocks direct edits to in-development/released/deprecated entities, rejects invalid status values |
+| `SessionStart` | Detects the spec tree and its format, counts specs, names outdated rule files |
+| `PreToolUse` (Write/Edit) | Checks every write under `speclan/` with SPECLAN's own rules and refuses invalid ones |
+| `PostToolUse` (Bash) | Reports a tree that a shell command left half-migrated |
 
 #### Manual Implementation Flow
 
@@ -125,7 +117,6 @@ speclan/
 │       ├── requirements/
 │       │   └── R-5678-some-req/
 │       └── change-requests/
-├── requirements/    # R-#### Top-level requirements
 └── templates/       # Specification templates
 ```
 
@@ -135,7 +126,19 @@ speclan/
 draft → review → approved → in-development → under-test → released → deprecated
 ```
 
-Specs in `draft`, `review`, `approved` are directly editable. Locked statuses (`in-development`, `under-test`, `released`) require a Change Request. `deprecated` is permanently frozen.
+Specs in `draft`, `review`, `approved` are directly editable. In locked statuses (`in-development`, `under-test`, `released`) the agreed text changes only through a Change Request; new behaviour is added as a new draft below. `deprecated` is frozen.
+
+---
+
+### SPECLAN Engineering
+
+Companion to `speclan` for writing new specs together with Claude. Installing it installs `speclan` too. See the [plugin README](plugins/speclan-engineering/README.md).
+
+| Skill | Description |
+|-------|-------------|
+| `/speclan-engineering:brainstorm` | Turn a rough thought into one to three specs |
+| `/speclan-engineering:brainstorm-plus` | The same with parallel subagents and several brainstorming techniques |
+| `/speclan-engineering:hlrd` | Import a requirements document (HLRD, PRD) into a full spec tree |
 
 ---
 
@@ -143,18 +146,13 @@ Specs in `draft`, `review`, `approved` are directly editable. Locked statuses (`
 
 Manage project constitution files - rules, best practices, patterns, and guardrails for LLM/coding agents.
 
-#### Commands
-
-| Command | Description |
-|---------|-------------|
-| `/constitution:check` | Check code or session work for constitution violations |
-| `/constitution:add` | Add rules, best practices, or guidelines to the constitution |
-| `/constitution:clarify` | Clarify or refine existing constitution rules |
-
 #### Skills
 
 | Skill | Description |
 |-------|-------------|
+| `/constitution:check` | Check code or session work for constitution violations |
+| `/constitution:add` | Add rules, best practices, or guidelines to the constitution |
+| `/constitution:clarify` | Clarify or refine existing constitution rules |
 | `constitution-format` | Foundational knowledge for constitution file structure and conventions |
 
 ---
@@ -163,19 +161,14 @@ Manage project constitution files - rules, best practices, patterns, and guardra
 
 Filesystem-based task management with git integration - track tasks through open/wip/done lifecycle.
 
-#### Commands
-
-| Command | Description |
-|---------|-------------|
-| `/todo:add` | Create a new task in the todo system |
-| `/todo:start` | Start working on a task - move to wip, create branch, assign |
-| `/todo:update` | Log implementation progress - auto-detect work from git diff |
-| `/todo:done` | Mark a task as complete - move to done, finalize log |
-
 #### Skills
 
 | Skill | Description |
 |-------|-------------|
+| `/todo:add` | Create a new task in the todo system |
+| `/todo:start` | Start working on a task - move to wip, create branch, assign |
+| `/todo:update` | Log implementation progress - auto-detect work from git diff |
+| `/todo:done` | Mark a task as complete - move to done, finalize log |
 | `todo-format` | Foundational knowledge for todo file structure and lifecycle |
 
 #### Hooks
@@ -204,7 +197,8 @@ todo/
 
 | Plugin | Requires |
 |--------|----------|
-| speclan | SPECLAN directory (`speclan/`) |
+| speclan | SPECLAN directory (`speclan/`), Node.js 20 or later |
+| speclan-engineering | The `speclan` plugin (installed with it) |
 | constitution | Constitution file (`constitution.md`) - created automatically |
 | todo | Todo directory (`todo/`) - created automatically |
 
@@ -213,7 +207,7 @@ todo/
 | Dependency | Required By |
 |------------|-------------|
 | **BMAD-METHOD** | `/speclan:from-bmad`, `/speclan:to-bmad`, `/speclan:to-bmad-prd` |
-| **speckit plugin** | `/speclan:from-speckit`, `/speclan:to-speckit` |
+| **speckit plugin** | `/speclan:to-speckit` |
 
 ## License
 
