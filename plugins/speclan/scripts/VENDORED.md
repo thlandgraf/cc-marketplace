@@ -7,9 +7,9 @@ need Node 20 or later and nothing else. Licences of the open-source packages ins
 
 | File | Purpose | sha256 |
 |---|---|---|
-| `spec-frontmatter.mjs` | reads, creates, checks and moves specs; the write guard's rules | `a8e9ad62faee7d20a75cba31197c6e8c1c402157e772e8879a14b6969690c87a` |
-| `spec-tree-state.mjs` | finds out a tree's format (legacy, OKF, half-migrated) | `6f50b74d12af514edd47dcebcae197f7c509fbc8eba94b09b31191a8a3f75c10` |
-| `../skills/speclan-id-generator/scripts/generate-id.mjs` | picks new entity IDs | `59359ea1a555cb30e8a1bd5afd598b29dba86c1a5afc800cf50a2aceb6aa31de` |
+| `spec-frontmatter.mjs` | reads, creates, checks and moves specs; the write guard's rules | `f458a0f85282e225af523c4ac5e4df2a441f28cf23b971a547d9b671bf3870e3` |
+| `spec-tree-state.mjs` | finds out a tree's format (legacy, OKF, half-migrated) | `d1fec5e90a3f7888f05e0eea547d6ec897e870ae6a408255b21a7ee744db68fc` |
+| `../skills/speclan-id-generator/scripts/generate-id.mjs` | picks new entity IDs | `50f1ecdddc1c006464f0d0aa7b8ee4edff9770f72985f83e079dd9211fd021f8` |
 
 `../skills/speclan-format/references/okf-keys.md` is generated too (SPECLAN's rules for OKF trees). Refresh it with the scripts: `spec-frontmatter.mjs init-tree --root <empty folder>/speclan` writes the current text as `CLAUDE.md`; copy it without its frontmatter below our comment.
 
