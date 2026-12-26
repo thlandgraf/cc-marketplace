@@ -5,7 +5,7 @@
 [![spec-driven-development](https://img.shields.io/badge/topic-spec--driven--development-blue?logo=github&logoColor=white)](https://github.com/topics/spec-driven-development)
 [![BMAD-METHOD](https://img.shields.io/badge/topic-bmad--method-1e40af?logo=github&logoColor=white)](https://github.com/topics/bmad-method)
 
-Claude Code plugins for specification-driven development, project governance, and task management.
+Claude Code plugins for specification-driven development, project governance, task management, and 3D objects.
 
 This repo is intended to be cloned and customized to fit your software development process. Fork it, adjust the plugins to match your workflows, and use it as a starting point rather than a fixed dependency.
 
@@ -189,6 +189,18 @@ todo/
 
 ---
 
+### Vision Objects
+
+Create 3D objects as USDZ files for Apple Vision Pro, AR Quick Look and RealityKit from a description. Claude models them in Node.js, without Blender. See the [plugin README](plugins/vision-objects/README.md).
+
+#### Skills
+
+| Skill | Description |
+|-------|-------------|
+| `/vision-objects:vision-object` | Model an object, validate the USDZ for Apple devices, then evaluate and improve it (`--iterate`, default 2 rounds) |
+
+---
+
 ## Requirements
 
 - Claude Code CLI
@@ -201,6 +213,7 @@ todo/
 | speclan-engineering | The `speclan` plugin (installed with it) |
 | constitution | Constitution file (`constitution.md`) - created automatically |
 | todo | Todo directory (`todo/`) - created automatically |
+| vision-objects | Node.js 20 or later, `usdchecker`, `usdrecord` and `usdcat` (part of macOS; the skill explains how to install them elsewhere) |
 
 ### Optional Dependencies
 

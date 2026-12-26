@@ -24,3 +24,6 @@ test-specs
 
 # Evals across plugins, local only
 /evals/
+
+# Untested evals, local only
+/plugins/vision-objects/evals/

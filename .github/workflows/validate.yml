@@ -27,7 +27,7 @@ jobs:
             claude plugin validate --profile directory "$plugin"
           done
       - name: Tests
-        run: node --test plugins/speclan/test/format-guard.test.mjs plugins/speclan/test/okf-vocabulary.test.mjs plugins/speclan/test/criteria-refs.test.mjs
+        run: node --test plugins/speclan/test/format-guard.test.mjs plugins/speclan/test/okf-vocabulary.test.mjs plugins/speclan/test/criteria-refs.test.mjs plugins/vision-objects/test/vision-object.test.mjs
       - name: ID generator
         run: node .claude/skills/run-speclan-id-generator/driver.mjs
       # The model evals (plugins/*/evals) need an API key and cost money: run them by hand.

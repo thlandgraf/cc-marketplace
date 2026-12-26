@@ -79,6 +79,24 @@
         "workflow"
       ],
       "license": "MIT"
+    },
+    {
+      "name": "vision-objects",
+      "description": "Create 3D objects as USDZ files for Apple Vision Pro and AR from a description - modeled in Node.js, without Blender",
+      "version": "0.1.0",
+      "source": "./plugins/vision-objects",
+      "author": {
+        "name": "Thomas Landgraf",
+        "email": "tl@digital-dividend.de"
+      },
+      "keywords": [
+        "usdz",
+        "vision-pro",
+        "ar",
+        "3d",
+        "openusd"
+      ],
+      "license": "MIT"
     }
   ]
 }
