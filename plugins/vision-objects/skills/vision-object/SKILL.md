@@ -4,12 +4,13 @@ description: >-
   Creates a 3D object as a USDZ file from a description, purely with Node.js
   code and without Blender: for Apple Vision Pro, AR Quick Look on iPhone and
   iPad, RealityKit, or a rotating model on a web page. Models the geometry,
-  materials, textures and optional looping animation, validates the file for
-  Apple devices and checks rendered previews. Use it whenever the user wants a
+  materials, textures, looping animation and, with --interactive, reactions to a
+  tap or to coming closer, with sound. Validates the file for Apple devices and
+  checks rendered previews. Use it whenever the user wants a
   USDZ, USD or AR model, a "3D object for Vision Pro", "something I can place in
   my room", or an existing vision-object scene changed, even if they do not name
   the format. Not for diagrams or still pictures, and not for work inside Blender.
-argument-hint: "<what to build, e.g. a 30 cm brass desk lamp> [output.usdz] [--iterate 2]"
+argument-hint: "<what to build, e.g. a 30 cm brass desk lamp> [output.usdz] [--iterate 2] [--interactive] [--keep-source]"
 allowed-tools:
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/vision-object/scripts/check-tools.mjs")
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/vision-object/scripts/build.mjs" *)
@@ -23,11 +24,15 @@ Build the object described here as a `.usdz` file:
 $ARGUMENTS
 </request>
 
-`--iterate <n>` in the request sets how many rounds of evaluating and improving follow the first version (section 5). The default is 2; `--iterate 0` stops after the first sound version. It may stand anywhere and is not part of the description. If its value is not a whole number from 0 up, say so and use 2.
+`--iterate <n>` in the request sets how many rounds of evaluating and improving follow the first version (section 6). The default is 2; `--iterate 0` stops after the first sound version. It may stand anywhere and is not part of the description. If its value is not a whole number from 0 up, say so and use 2.
+
+`--interactive` in the request makes the object move and react to the viewer (section 4). It may stand anywhere and takes no value. Without it, build animation or interaction only as far as the description asks for it; if it does, section 4 applies too.
+
+`--keep-source` in the request keeps the scene file, the code that the object is generated from, beside the `.usdz`. It may stand anywhere and takes no value. Without it the user gets only the `.usdz`, and you delete the scene file at the end (section 7).
 
 If the rest of the request is empty, take the object from the conversation; if there is none, ask what to build.
 
-You write a scene file (`<name>.mjs`) that describes the object in code. The bundled builder turns it into a USDZ, validates it and renders previews, which you evaluate and improve on. Everything runs in Node.js. Do not use Blender, its MCP tools, three.js or npm packages, even if they are available: the user wants a file that can be rebuilt from its source with nothing but Node.js.
+You write a scene file (`<name>.mjs`) that describes the object in code. The bundled builder turns it into a USDZ, validates it and renders previews, which you evaluate and improve on. Everything runs in Node.js. Do not use Blender, its MCP tools, three.js or npm packages, even if they are available: the object must be buildable from its scene file with nothing but Node.js.
 
 ## 1. Check the tools
 
@@ -45,13 +50,20 @@ Decide before writing code, and settle open points yourself; ask only if two rea
 - **Parts.** What makes this object recognizable at a glance, and which details does a careful maker add: rims, feet, screws, seams, a handle that really enters the body? Six to thirty parts suit most objects.
 - **Shape per part.** Choose the generator from the table in the reference.
 - **Materials.** Three to six, with distinct roughness. Pure black, pure white and one roughness everywhere look like plastic.
-- **Animation**, only if asked for or if the object is defined by its motion.
+- **Animation**, only if asked for, with `--interactive`, or if the object is defined by its motion.
+- **Interactions**, with `--interactive`: see section 4 before you divide the object into parts, because everything that moves needs a group with its origin at the hinge or axis.
 
 ## 3. Write the scene file
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/vision-object/references/toolkit.md` first: it has the full API, and option names that are not in it are errors.
 
-Put `<name>.mjs` where the USDZ goes: the path in the request, otherwise the current directory. If a file of that name exists and is not the one being changed, take another name.
+The `.usdz` goes to the path in the request, otherwise to the current directory. Where the scene file `<name>.mjs` goes depends on the request:
+
+- **normally** into a new directory of its own in the temporary or scratch directory, called `<temp dir>` below; previews and backups go there too
+- **with `--keep-source`** beside the `.usdz`
+- **if the user has a scene file and wants it changed**, edit that file where it is. It is theirs: it stays, with or without the flag
+
+Do not overwrite a `.usdz` or `.mjs` that exists and is not the one being changed; take another name. If the user wants an object changed whose scene file is gone, write it anew from the conversation; if you do not have its code there either, say that you will model the object again and that it will differ.
 
 ```js
 export default ({ Scene, lathe, tube, spline, roundCorners }) => {
@@ -76,15 +88,36 @@ What separates a good object from a pile of primitives:
 - Give every open or thin part a wall thickness. The back of a single layer is invisible on most devices.
 - Use a small, seeded irregularity for natural things: `random(seed)`, `noise`, `displace`.
 
-## 4. Build the first version
+## 4. Animate and react (`--interactive`)
 
-```bash
-node "${CLAUDE_PLUGIN_ROOT}/skills/vision-object/scripts/build.mjs" lamp.mjs -o lamp.usdz --preview <temp dir>/lamp-v0.png --parts
+Skip this section without `--interactive`, unless the description itself asks for motion or a reaction.
+
+Read "Interactions" in the reference. Everything ends up inside the one `.usdz`; no app is needed. Decide what the *real* thing does, and let that lead: a chest opens, a lamp switches on, a bell rings, a toy car rolls. Usually right are one to three interactions and at most one quiet idle motion:
+
+```js
+const lid = scene.group('Lid', { position: [0, H, -D / 2] });          // origin at the hinge
+scene.interaction('Open', tap(lid),
+  together(pose(lid, { rotation: [-105, 0, 0] }), sound(creak, { from: lid })),
+  wait(4), pose(lid));                                                 // and closes again
 ```
 
-Keep previews in a temporary or scratch directory. **Open the picture with the Read tool.** It shows the object from the front, front right, back left and above. `--parts` lists where every part is, which helps to find misplaced ones. Fix what is plainly broken (errors, a failed check, a part in the wrong place) until there is a sound first version. That is version 0, and it does not count as an iteration.
+- **Every tap must lead back.** Files have no memory: the same tap always starts the same steps, so there is no "open, next time close". Let the sequence return to the start, or give closing its own target.
+- **Make the target big and obvious.** Nobody sees what can be tapped; a whole lid or lamp works, a 5 mm button does not. Put the tap on several nodes if in doubt.
+- **Model what appears.** An open chest shows its inside, a drawer its bottom and back.
+- **Answer at once.** The first step starts right at the tap and takes 0.3 to 1 second. A short, soft sound with it does a lot; none on a loop or on `start()`.
+- **The object must also be good without it.** Some viewers show the object but ignore interactions, and then also show parts that are `hidden` at first. Never hide what the object needs.
 
-## 5. Iterate: evaluate, then improve
+Look at every state, not only at the first: the build with `--after "Open"` shows the object after that interaction, `--after "Open:1"` after its first step. Use the step before it returns. Check that nothing cuts through anything on the way, and that the open state has no holes. In the evaluation of section 6 this counts as part of the request.
+
+## 5. Build the first version
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/skills/vision-object/scripts/build.mjs" <temp dir>/lamp.mjs -o lamp.usdz --preview <temp dir>/lamp-v0.png --parts
+```
+
+Always give `-o`, otherwise the `.usdz` lands beside the scene file. **Open the picture with the Read tool.** It shows the object from the front, front right, back left and above. `--parts` lists where every part is, which helps to find misplaced ones. Fix what is plainly broken (errors, a failed check, a part in the wrong place) until there is a sound first version. That is version 0, and it does not count as an iteration.
+
+## 6. Iterate: evaluate, then improve
 
 Do as many rounds as `--iterate` says. One round is:
 
@@ -92,7 +125,7 @@ Do as many rounds as `--iterate` says. One round is:
 2. **Look closely.** Render the areas that carry the object, several in one picture:
 
    ```bash
-   node ".../build.mjs" lamp.mjs -o lamp.usdz --preview <temp dir>/lamp-v0-close.png --width 2000 --view 30,15,@Shade --view 200,20,2.5,@Base --view -40,35
+   node ".../build.mjs" <temp dir>/lamp.mjs -o lamp.usdz --preview <temp dir>/lamp-v0-close.png --width 2000 --view 30,15,@Shade --view 200,20,2.5,@Base --view -40,35
    ```
 
    A view is azimuth, elevation, an optional zoom, and the name of the part to look at (or a point as fractions of the bounding box, `30,15,3,0.5,0.9,0.5`). The front faces +Z, azimuth 0. Stay about 12 degrees off the straight axes: seen exactly head-on, glossy flat faces turn white from the lamp at the camera. Most faults are too small for the four-view picture: gaps at joints, parts poking through, faceted shading, missing edges.
@@ -113,12 +146,17 @@ For an animated object add `--times 0,0.5,1,1.5` to at least one build. It shows
 
 The preview has no shadows or refraction, and metals look darker than in a real room. Judge form, color and placement by it, and do not change a correct material because of that.
 
-## 6. Report
+## 7. Report
 
-Finished means: the last build printed `usdchecker --arkit: passed`, and you have looked at the four standard views of that very version. Then tell the user briefly:
+Finished means: the last build printed `usdchecker --arkit: passed`, and you have looked at the four standard views of that very version.
 
-- the path of the `.usdz` and its real size in cm, and the path of the `.mjs` they can change and rebuild
+Then, without `--keep-source`, delete the scene file you wrote and its `-v<n>` backups, each by its name, and nothing else. With the flag, delete only the backups. Never delete a scene file that existed before this request. If deleting is refused, leave the files and say where they are.
+
+Now tell the user briefly:
+
+- the path of the `.usdz` and its real size in cm; with `--keep-source` also the path of the `.mjs`, which they can change and rebuild; without it, half a sentence that `--keep-source` keeps the source code
 - what each iteration improved, one line per round
 - what you decided for them, and any part of the request that is simplified or missing
+- for an interactive object: what to tap or do and what then happens, and that this works in AR Quick Look on iPhone and iPad, while Preview on macOS 27 does not support it. You have only seen the still states, not the reaction itself: say so, and ask the user to try it on a device
 - how to see it: on a Mac select the file and press space; on iPhone, iPad or Vision Pro send it by AirDrop or open it in Files
 - for an app or a web page only: the matching lines from "Using the file" in the reference

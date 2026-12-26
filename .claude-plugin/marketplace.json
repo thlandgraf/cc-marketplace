@@ -7,7 +7,7 @@
   },
   "metadata": {
     "description": "Claude Code plugins by Digital Dividend",
-    "version": "1.2.0"
+    "version": "1.3.0"
   },
   "plugins": [
     {
@@ -83,7 +83,7 @@
     {
       "name": "vision-objects",
       "description": "Create 3D objects as USDZ files for Apple Vision Pro and AR from a description - modeled in Node.js, without Blender",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "source": "./plugins/vision-objects",
       "author": {
         "name": "Thomas Landgraf",

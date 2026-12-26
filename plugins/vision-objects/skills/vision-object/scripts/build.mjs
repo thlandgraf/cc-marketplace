@@ -7,9 +7,10 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { requireTools, runTool } from './check-tools.mjs';
 import * as geometry from './geometry.mjs';
+import * as interact from './interact.mjs';
 import { color, image, mix, normalMap, pack, png, readPng, Scene, texture } from './usdz.mjs';
 
-const HELP = `Usage: node build.mjs <scene.mjs> [-o out.usdz] [--preview out.png] [--parts] [--view az,el[,zoom][,@Part]]... [--times 0,0.5,1,1.5] [--width 1400]
+const HELP = `Usage: node build.mjs <scene.mjs> [-o out.usdz] [--preview out.png] [--parts] [--view az,el[,zoom][,@Part]]... [--times 0,0.5,1,1.5] [--after <interaction>] [--width 1400]
 
 The scene file exports a function that gets the toolkit and returns a Scene.
 --preview  where the picture goes (default: next to the .usdz, as <name>.preview.png)
@@ -18,13 +19,14 @@ The scene file exports a function that gets the toolkit and returns a Scene.
            e.g. --view -10,13 --view 30,20,@Lens --view 30,20,3,0.5,0.9,0.5. A part without a zoom fills the picture
 --parts    lists every part with its position and triangles
 --times    shows these seconds of the animation, seen from the first --view (default 30,15)
+--after    shows the object after an interaction: --after "Open", or --after "Open:1" after its first step
 --no-preview  only build and validate`;
 
 // parseArgs takes the value of "--view -40,35" for an option; "--view=-40,35" is clear to it
 const argv = process.argv.slice(2).reduce((all, a) => /^-\d/.test(a) && all.at(-1) === '--view' ? [...all.slice(0, -1), `--view=${a}`] : [...all, a], []);
 let args;
 try {
-  args = parseArgs({ args: argv, allowPositionals: true, options: { output: { type: 'string', short: 'o' }, preview: { type: 'string' }, 'no-preview': { type: 'boolean' }, parts: { type: 'boolean' }, view: { type: 'string', multiple: true }, times: { type: 'string' }, width: { type: 'string', default: '1400' }, help: { type: 'boolean', short: 'h' } } });
+  args = parseArgs({ args: argv, allowPositionals: true, options: { output: { type: 'string', short: 'o' }, preview: { type: 'string' }, 'no-preview': { type: 'boolean' }, parts: { type: 'boolean' }, view: { type: 'string', multiple: true }, times: { type: 'string' }, after: { type: 'string' }, width: { type: 'string', default: '1400' }, help: { type: 'boolean', short: 'h' } } });
 } catch (e) { console.error(`${e.message}\n\n${HELP}`); process.exit(2); }
 const { values: opt, positionals: [sceneFile] } = args;
 if (opt.help || !sceneFile) { console.log(HELP); process.exit(opt.help ? 0 : 2); }
@@ -42,13 +44,16 @@ requireTools();
 
 const out = resolve(opt.output ?? sceneFile.slice(0, -extname(sceneFile).length) + '.usdz');
 if (extname(out) !== '.usdz') { console.error('The output file must end in .usdz'); process.exit(2); }
+if (opt.preview !== undefined && extname(opt.preview).toLowerCase() !== '.png') { console.error('The preview file must end in .png'); process.exit(2); }
 
+const { checkInteraction, describe, eachAction, writeBehavior, ...toolkit } = interact;
 const make = (await import(pathToFileURL(resolve(sceneFile)).href)).default;
 if (typeof make !== 'function') { console.error('The scene file must have: export default (toolkit) => { ...; return scene; }'); process.exit(2); }
-const scene = await make({ ...geometry, Scene, color, mix, texture, normalMap, image });
+const scene = await make({ ...geometry, ...toolkit, Scene, color, mix, texture, normalMap, image });
 if (!(scene instanceof Scene)) { console.error('The scene function must return the Scene'); process.exit(2); }
 
 const { files, report } = scene.build();
+const shown = pictured();
 mkdirSync(dirname(out), { recursive: true });
 toBinary(files);
 writeFileSync(out, pack(files));
@@ -58,12 +63,22 @@ console.log(`${out}  ${(statSync(out).size / 1e6).toFixed(2)} MB`);
 console.log(`Size: ${report.size.map(cm).join(' x ')} cm (width x height x depth), ${report.triangles} triangles, ${report.materials} materials${report.duration ? `, ${report.duration} s animation` : ''}`);
 if (opt.parts) console.log('Parts (cm, x y z from .. to):');
 if (opt.parts) for (const p of report.parts) console.log(`  ${p.name}: ${p.min.map(cm).join(' ')} .. ${p.max.map(cm).join(' ')}  ${p.triangles} tris`);
+if (report.interactions.length) console.log(`Interactions:\n${report.interactions.map((i) => `  ${i}`).join('\n')}`);
 for (const w of report.warnings) console.log(`WARNING ${w}`);
 
 const verdict = runTool('usdchecker', ['--arkit', out]);
 console.log(verdict.ok ? 'usdchecker --arkit: passed' : `usdchecker --arkit: FAILED\n${verdict.output}`);
 if (!opt['no-preview']) preview();
 if (!verdict.ok) process.exitCode = 1;
+
+/** What the preview shows if that is not simply the file: parts are hidden at first, or it is the state after an interaction. */
+function pictured() {
+  if (opt['no-preview'] || (opt.after === undefined && !/^\s*def Preliminary_Trigger/m.test(files[0].bytes.toString()))) return null;
+  const [, name, steps] = opt.after === undefined ? [] : /^(.*?)(?::(\d+))?$/.exec(opt.after);
+  try { scene.settle(name, steps && Number(steps)); return scene.build({ placed: report.placed }); }
+  catch (e) { console.error(`--after: ${e.message}`); process.exit(2); }
+  finally { scene.unsettle(); }
+}
 
 /** Text is easy to write, binary is a quarter of the size and opens faster. */
 function toBinary(files) {
@@ -84,13 +99,15 @@ function toBinary(files) {
 function preview() {
   const picture = resolve(opt.preview ?? out.replace(/\.usdz$/, '.preview.png')), dir = mkdtempSync(join(tmpdir(), 'vision-object-'));
   try {
-    const { min, size } = times ? report.swept : report, fps = scene.fps, n = (v) => Number(v.toFixed(6));
+    let object = out;
+    if (shown) { object = join(dir, 'state.usdz'); toBinary(shown.files); writeFileSync(object, pack(shown.files)); }
+    const { min, size } = times ? report.swept : shown?.report ?? report, fps = scene.fps, n = (v) => Number(v.toFixed(6));
     const extent = ([az, el], size) => { // half width and height of a box as seen from there
       const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((c) => geometry.rotate(geometry.rotate(size.map((s, i) => (c >> i & 1 ? s : -s) / 2), [0, -az, 0]), [el, 0, 0]));
       return [0, 1].map((k) => Math.max(...corners.map((p) => p[k])));
     };
     for (const s of shots) if (s.part) {
-      const found = report.parts.filter((p) => p.name.toLowerCase().includes(s.part.toLowerCase()));
+      const found = (shown?.report ?? report).parts.filter((p) => p.name.toLowerCase().includes(s.part.toLowerCase()));
       if (!found.length) { console.log(`preview: FAILED, no part is called ${s.part}. Parts: ${report.parts.map((p) => p.name).join(', ')}`); process.exitCode = 1; return; }
       const b = geometry.bounds(found.flatMap((p) => [...p.min, ...p.max]));
       s.target = b.center;
@@ -114,7 +131,7 @@ function preview() {
     float xformOp:rotateY = ${-az}
     double3 xformOp:translate = (${target.map((v) => n(-v)).join(', ')})
     uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateX", "xformOp:rotateY", "xformOp:translate"]
-    def Xform "Object" (prepend references = @${out}@ (offset = ${n(i - time * fps)}))
+    def Xform "Object" (prepend references = @${object}@ (offset = ${n(i - time * fps)}))
     {
     }
 }`;
@@ -184,7 +201,7 @@ def Camera "Cam"
     });
     mkdirSync(dirname(picture), { recursive: true });
     writeFileSync(picture, png(full, rows * H + (rows - 1) * gap, data));
-    console.log(`preview: ${picture}\n  ${columns} per row: ${shots.map((s) => `${s.label ?? `${s.az},${s.el}${s.part ? ` ${s.part}` : ''}${s.zoom === 1 ? '' : ` zoom ${Number(s.zoom.toFixed(1))}`}`}${times ? ` at ${s.time} s` : ''}`).join(' | ')}`);
+    console.log(`preview: ${picture}${opt.after === undefined ? '' : ` after ${opt.after}`}\n  ${columns} per row: ${shots.map((s) => `${s.label ?? `${s.az},${s.el}${s.part ? ` ${s.part}` : ''}${s.zoom === 1 ? '' : ` zoom ${Number(s.zoom.toFixed(1))}`}`}${times ? ` at ${s.time} s` : ''}`).join(' | ')}`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 

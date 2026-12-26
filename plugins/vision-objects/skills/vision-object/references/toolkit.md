@@ -10,6 +10,7 @@ Meters, Y up, front towards +Z, rotations in degrees (about X, then Y, then Z). 
 - [Solids](#solids) · [Curves and surfaces](#curves-and-surfaces) · [Flat outlines](#flat-outlines) · [Organic shapes and booleans](#organic-shapes-and-booleans)
 - [Working on geometry](#working-on-geometry)
 - [Animation](#animation)
+- [Interactions](#interactions)
 - [Using the file](#using-the-file)
 - [Limits](#limits)
 
@@ -38,7 +39,7 @@ const scene = new Scene('Desk Lamp', { fit: { height: 0.42 }, ground: true, dura
 - `ground` (default `true`): puts the lowest point on the floor and centers the object, which is what AR placement expects. It centers the bounding box; if a pot should stand in the middle despite a lopsided plant, use `false`, model from y = 0 upwards and put the pot at x = z = 0.
 
 ```js
-scene.mesh(name, geometry, material, { position, rotation, scale, animate, doubleSided });  // a visible part
+scene.mesh(name, geometry, material, { position, rotation, scale, animate, doubleSided, hidden });  // a visible part
 const arm = scene.group(name, { position, rotation, scale, animate });                      // a joint or unit
 arm.mesh(...); arm.group(...);                                                              // relative to it
 ```
@@ -74,7 +75,7 @@ normalMap(256, 256, (u, v) => height01, { strength: 1, repeat: [6, 6] })        
 image('label.png')                                                                       // .png or .jpg file; relative to the current directory
 ```
 
-`u` runs to the right, `v` up, both 0..1. `mix(a, b, t)` blends two colors. `lathe`: u runs around, v along the profile by its length, hidden parts included, so another bottom or back shifts the texture. `tube`, `loft`: u around the outline, v along the path, both by length; on the sides of an `extrude` u is the outline. If writing appears mirrored, use `1 - u`. `box`: each side has the full texture, upright. `extrude`: front and back have the full texture. `surface`: the u and v of its function; both sides share them, so a different underside needs a second surface close below. Letters and labels are easiest as a texture on a thin `box` or as an `extrude`d outline; there is no font support, so draw letters as outlines or strokes (`tube`) or use an image.
+The textures of one material may have two different `repeat`s, not more. `u` runs to the right, `v` up, both 0..1. `mix(a, b, t)` blends two colors. `lathe`: u runs around, v along the profile by its length, hidden parts included, so another bottom or back shifts the texture. `tube`, `loft`: u around the outline, v along the path, both by length; on the sides of an `extrude` u is the outline. If writing appears mirrored, use `1 - u`. `box`: each side has the full texture, upright. `extrude`: front and back have the full texture. `surface`: the u and v of its function; both sides share them, so a different underside needs a second surface close below. Letters and labels are easiest as a texture on a thin `box` or as an `extrude`d outline; there is no font support, so draw letters as outlines or strokes (`tube`) or use an image.
 
 Wood grain: `texture(512, 512, (u, v) => mix('#a9744a', '#6b4226', 0.5 + 0.5 * Math.sin(40 * (u + 0.15 * fbm([u * 3, v * 12, 0])))))`.
 
@@ -182,6 +183,47 @@ scene.group('Rotor', { position: [0, 2, 0.4], animate: { rotation: (t) => [0, 0,
 
 `animate` has functions of the time in seconds for `position`, `rotation` and `scale`; each replaces the fixed value of that name. The viewer loops, so the value at `duration` must match the one at 0, or differ by full turns. Only whole nodes move; there is no bending of a mesh, so build a bending thing from segments in nested groups.
 
+## Interactions
+
+```js
+scene.interaction(name, trigger, ...actions)       // the actions run one after the other
+```
+
+| Trigger | |
+|---|---|
+| `tap(node)` | tapped, or on Vision Pro looked at and pinched, or touched. A group reacts on all of its parts |
+| `near(node, meters)` | the viewer comes closer than this; again only after going away |
+| `start()` | the object was opened |
+
+Every trigger that takes a node also takes a list of nodes, and in place of one trigger you may give a list of triggers.
+
+| Action | |
+|---|---|
+| `pose(node, { position, rotation, scale }, { duration: 0.8, ease: 'inout' })` | moves to this pose. What you leave out is as in the scene, so `pose(lid)` returns it. Values as in the options of the node, not added to them |
+| `spin(node, { turns: 1, axis: [0, 1, 0], duration: 1 })` | turns about its own origin; negative turns go backwards |
+| `emphasize(node, 'bounce', { duration: 1, style: 'basic' })` | ends where it began: `pop`, `blink`, `bounce`, `flip`, `float`, `jiggle`, `pulse`, `spin`; style `basic`, `playful`, `wild` |
+| `show(node, { duration: 0.4, motion: 'none', distance: 0 })`, `hide(...)` | motion `none`, `pop`, `moveAbove`, `moveBelow`, `moveLeft`, `moveRight`, `moveFront`, `moveBack`, `scaleUp`, `scaleDown`; distance in meters |
+| `sound(clip, { from: node, gain: 1 })` | heard from the node |
+| `faceViewer(node, { duration: 2 })` | turns the front (+Z) to the viewer |
+| `play({ speed: 1 })` | plays the `animate` functions of the whole scene once; they then no longer run by themselves |
+| `wait(seconds)`, `together(...actions)`, `sequence(...actions)`, `repeat(times, ...actions)` | `times` may be `Infinity` |
+
+- `hidden: true` in the options of a node hides it until a `show`. It does not count for the size of the object. For a lamp that switches on, put a glowing copy, slightly larger, around the bulb and `show` it.
+- `pose` and `spin` need the node's origin at the hinge or axis. A node with `animate` must not also be moved by an action: put one of the two on a group around it.
+- An idle motion with `animate` runs on beside the interactions, unless one of them uses `play`.
+- `near` measures from the middle of the node in real meters, whatever `fit` does.
+
+Sounds are computed or come from a file; mono sounds best in space:
+
+```js
+const ding = tone(0.8, (t) => 0.6 * Math.exp(-6 * t) * Math.sin(2 * Math.PI * 880 * t));   // length in s, function of the time giving -1..1
+const music = audioFile('music.m4a');                                                    // .m4a, .mp3, .wav; relative to the current directory
+```
+
+A bell needs partials that are no multiples (1, 2.76, 5.4), a knock is 30 ms of `random` noise with a low sine, a click 5 ms. Keep the sum below 1.
+
+These are Apple's "preliminary" schemas. AR Quick Look on iPhone and iPad is what they were made for. On Vision Pro try it out; tapped nodes carry the component that visionOS needs for this. Preview on macOS 27 does not support them, and neither do other USD programs: they show the object at rest, including what is `hidden`.
+
 ## Using the file
 
 - **Web page:** AR Quick Look needs a link with `rel="ar"` whose only child is an image: `<a rel="ar" href="lamp.usdz"><img src="lamp.jpg" alt="Lamp"></a>`. The server must send the type `model/vnd.usdz+zip`. `lamp.usdz#allowsContentScaling=0` keeps the visitor from resizing it.
@@ -190,4 +232,4 @@ scene.group('Rotor', { position: [0, 2, 0.4], animate: { rotation: (t) => [0, 0,
 ## Limits
 
 - Below 200000 triangles, about 60 meshes and 25 MB, so that it opens quickly on a phone; for a web page better below 80000. 100000 triangles take about 2 MB, plus textures. Textures of 512 or 1024 pixels are enough.
-- No fonts, skeletons, sounds, physics, or lights inside the file. Light comes from the viewer's room; `emissive` glows but does not light other parts.
+- No fonts, skeletons, physics, or lights inside the file. Light comes from the viewer's room; `emissive` glows but does not light other parts.

@@ -1,6 +1,6 @@
 {
   "name": "vision-objects",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Create 3D objects as USDZ files for Apple Vision Pro and AR from a description - modeled in Node.js, without Blender",
   "author": {
     "name": "Thomas Landgraf",

@@ -7,7 +7,35 @@
 
 Claude Code plugins for specification-driven development, project governance, task management, and 3D objects.
 
-This repo is intended to be cloned and customized to fit your software development process. Fork it, adjust the plugins to match your workflows, and use it as a starting point rather than a fixed dependency.
+| Plugin | What it does for you |
+|---|---|
+| [**SPECLAN**](#speclan) | Keeps your specifications as linked Markdown files in the repository, and plans, implements and reviews code against them |
+| [**SPECLAN Engineering**](#speclan-engineering) | Writes new specifications together with you, from a rough thought or a requirements document |
+| [**Constitution**](#constitution) | Holds the rules and best practices of your project, and checks code against them |
+| [**Todo**](#todo) | Tracks tasks as files in your repository, from open to done |
+| [**Vision Objects**](#vision-objects) | Turns a description into a 3D object for Apple Vision Pro, iPhone and iPad, without Blender |
+
+## Get started
+
+In [Claude Code](https://claude.com/claude-code), add the marketplace once:
+
+```
+/plugin marketplace add thlandgraf/cc-marketplace
+```
+
+Then install the plugins you want:
+
+```
+/plugin install speclan@digital-dividend-marketplace
+/plugin install speclan-engineering@digital-dividend-marketplace
+/plugin install constitution@digital-dividend-marketplace
+/plugin install todo@digital-dividend-marketplace
+/plugin install vision-objects@digital-dividend-marketplace
+```
+
+To get new versions later, run `/plugin marketplace update digital-dividend-marketplace`.
+
+You can also fork this repository and adapt the plugins to the way you work.
 
 ## Plugins
 
@@ -191,19 +219,39 @@ todo/
 
 ### Vision Objects
 
-Create 3D objects as USDZ files for Apple Vision Pro, AR Quick Look and RealityKit from a description. Claude models them in Node.js, without Blender. See the [plugin README](plugins/vision-objects/README.md).
+Describe an object, and Claude builds it in 3D: a USDZ file that you can place in your room with Apple Vision Pro, iPhone or iPad, or use in RealityKit apps and on web pages.
+
+<p align="center">
+  <img src="./_README.gfx/jewelled-egg.gif" width="680" alt="A blue enamel egg with a gold trellis opens its six petals, a golden bird rises out of it, turns and flaps its wings inside a ring of rubies, and the egg closes again">
+</p>
+
+**No Blender needed.** Claude writes the USDZ file directly from a Node.js script. There is no Blender to install and no Blender MCP server to set up and keep running. The egg above was made this way.
+
+```
+/vision-objects:vision-object a brass desk lamp, 42 cm high, with a green glass shade
+```
+
+Claude models the object, checks the file for Apple devices, looks at rendered pictures of its own result and improves it.
 
 #### Skills
 
 | Skill | Description |
 |-------|-------------|
-| `/vision-objects:vision-object` | Model an object, validate the USDZ for Apple devices, then evaluate and improve it (`--iterate`, default 2 rounds) |
+| `/vision-objects:vision-object <description>` | Creates a 3D object as a USDZ file, with materials, textures and, if you ask for it, looping animation |
+
+| Option | Effect |
+|--------|--------|
+| `--iterate <n>` | How often Claude evaluates and improves its result (default 2) |
+| `--interactive` | Experimental: the object reacts to a tap or to coming closer, with movement and sound. Made for AR Quick Look on iPhone and iPad; Preview on the Mac does not support it |
+| `--keep-source` | Also keeps the script that generates the object. Recommended if you want to refine the object later |
+
+See the [plugin README](plugins/vision-objects/README.md) for a comparison with Blender, the limits and the requirements.
 
 ---
 
 ## Requirements
 
-- Claude Code CLI
+- [Claude Code](https://claude.com/claude-code)
 
 ### Plugin-Specific Requirements
 

@@ -2,12 +2,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as g from '../skills/vision-object/scripts/geometry.mjs';
 import { color, pack, png, readPng, Scene } from '../skills/vision-object/scripts/usdz.mjs';
+import * as i from '../skills/vision-object/scripts/interact.mjs';
 import { installHelp, missingTools } from '../skills/vision-object/scripts/check-tools.mjs';
 
 const script = (name) => fileURLToPath(new URL(`../skills/vision-object/scripts/${name}`, import.meta.url));
@@ -187,4 +188,73 @@ test('build: textured, animated scene passes usdchecker and gets a preview', { s
   const r = spawnSync(process.execPath, [script('build.mjs'), scene, '--width', '300', '--view', '-10,10', '--view', '90,20,@box', '--view', '90,10,2,0.5,1,0.5', '--view', '0,80'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stdout + r.stderr); assert.match(r.stdout, /--arkit: passed/);
   assert.ok(existsSync(join(dir, 'spin.usdz')) && existsSync(join(dir, 'spin.preview.png')));
+});
+
+test('a preview that is not a .png is refused before anything is written', { skip: missingTools() ? 'USD tools are not installed' : false }, () => {
+  const scene = join(dir, 'refused.mjs'), other = join(dir, 'notes.txt');
+  writeFileSync(scene, "export default () => { throw new Error('scene was run'); };"); writeFileSync(other, 'keep');
+  const r = spawnSync(process.execPath, [script('build.mjs'), scene, '--preview', other], { encoding: 'utf8' });
+  assert.equal(r.status, 2); assert.match(r.stderr, /must end in \.png/); assert.equal(readFileSync(other, 'utf8'), 'keep');
+});
+
+const opened = () => {
+  const s = new Scene('Chest', { fit: { height: 0.2 } }), m = s.material('M'), clip = i.tone(0.05, (t) => Math.sin(t * 5000));
+  s.mesh('Box', g.box(2, 1, 1), m); const lid = s.group('Lid', { position: [0, 0.5, -0.5] }); lid.mesh('Board', g.box(2, 0.1, 1), m, { position: [0, 0, 0.5] });
+  const coin = s.mesh('Coin', g.sphere(0.2), m, { position: [0, 5, 0], hidden: true });
+  s.interaction('Open', i.tap(lid), i.together(i.pose(lid, { rotation: [-90, 0, 0] }), i.sound(clip, { from: lid })), i.show(coin), i.wait(1), i.pose(lid));
+  return { s, lid, m, coin };
+};
+
+test('interaction: every path in the behaviors leads to something in the file', () => {
+  const { s } = opened(), { files, report } = s.build(), usda = files[0].bytes.toString(), stack = [], prims = new Set(); let name;
+  for (const l of usda.split('\n')) {
+    const d = /^\s*def \w+ "(\w+)"/.exec(l); if (d) name = d[1];
+    if (/^\s*\{$/.test(l) && name) { stack.push(name); prims.add(`/${stack.join('/')}`); name = null; } else if (/^\s*\}$/.test(l)) stack.pop();
+  }
+  const paths = [...usda.split('def Scope "Behaviors"')[1].split('def Scope "Materials"')[0].matchAll(/<([^>]+)>/g)].map((x) => x[1]);
+  assert.ok(paths.length > 10); for (const p of paths) assert.ok(prims.has(p), p);
+  assert.match(usda, /InputTarget/); assert.match(usda, /Hide_at_start/); assert.ok(files.some((f) => f.name === 'audio/s0.wav' && f.bytes.toString('latin1', 0, 4) === 'RIFF'));
+  assert.ok(Math.abs(report.size[1] - 0.2) < 1e-9, 'a hidden part does not change the size'); assert.doesNotMatch(report.warnings.join(), /floating/);
+  assert.deepEqual(report.interactions, ['Open: tap Lid -> together(pose Lid, sound Lid), show Coin, wait, pose Lid']);
+});
+
+test('settle shows the state after an interaction and keeps the scale', () => {
+  const { s, lid, coin } = opened(), { placed } = s.build().report;
+  s.settle('Open', 2); assert.deepEqual(lid.at(0), { position: [0, 0.5, -0.5], rotation: [-90, 0, 0], scale: [1, 1, 1] }); assert.equal(coin.state.concealed, false);
+  assert.deepEqual(s.build({ placed }).report.placed, placed);
+  s.settle('Open'); assert.deepEqual(lid.at(0).rotation, [0, 0, 0]);
+  s.settle(); assert.equal(coin.state.concealed, true); assert.throws(() => s.settle('Shut'), /There are: Open/);
+  s.unsettle(); assert.equal(coin.state, undefined);
+});
+
+test('interaction: mistakes are reported', () => {
+  const { s, lid, m } = opened(), other = new Scene('O').group('Else');
+  assert.throws(() => i.pose(lid, { rotate: 1 }), /rotate/); assert.throws(() => i.emphasize(lid, 'dance'), /dance/); assert.throws(() => i.tap('Lid'), /node/);
+  assert.throws(() => i.wait(-1), /duration/); assert.throws(() => s.interaction('X', lid, i.wait(1)), /tap/); assert.throws(() => i.together(lid), /actions/);
+  s.interaction('Far', i.tap(other), i.wait(1)); assert.throws(() => s.build(), /Else is not in this scene/);
+  const p = new Scene('P'); p.mesh('Box', g.box(1, 1, 1), m); p.interaction('Go', i.start(), i.play()); assert.throws(() => p.build(), /duration/);
+});
+
+test('play: the animation waits for the trigger, an idle motion does not', () => {
+  const make = (...actions) => { const s = new Scene('S', { duration: 1 }), m = s.material('M'), b = s.mesh('Box', g.box(1, 1, 1), m, { animate: { rotation: (t) => [0, t * 360, 0] } }); s.interaction('Go', i.tap(b), ...actions); return s.build().files[0].bytes.toString(); };
+  assert.match(make(i.play()), /autoPlay = false/); assert.doesNotMatch(make(i.wait(1)), /autoPlay/);
+});
+
+test('different repeats in one material become UV sets, not texture transforms', () => {
+  const t = (r) => ({ bytes: Buffer.alloc(1), ext: 'png', repeat: r }), usda = (o) => { const s = new Scene('S'); s.mesh('B', g.box(1, 1, 1), s.material('M', o)); return s.build(); };
+  const two = usda({ color: t([1, 1]), normal: t([4, 2]) }), text = two.files[0].bytes.toString();
+  assert.doesNotMatch(text, /UsdTransform2d/); assert.match(text, /primvars:st1 = \[[^\]]*\(4, 2\)/); assert.doesNotMatch(two.report.warnings.join(), /repeats/);
+  assert.match(usda({ color: t([1, 1]), normal: t([4, 2]), roughness: t([3, 3]) }).report.warnings.join(), /3 different repeats/);
+});
+
+test('build: an interactive scene passes usdchecker, with a preview of the state after a tap', { skip: missingTools() ? 'USD tools are not installed' : false }, () => {
+  const scene = join(dir, 'tap.mjs');
+  writeFileSync(scene, `export default ({ Scene, box, tap, near, pose, spin, emphasize, faceViewer, show, hide, repeat, play, sound, tone, wait }) => {
+    const s = new Scene('Tap', { duration: 1 }), m = s.material('M'), a = s.mesh('A', box(0.1, 0.1, 0.1), m), b = s.mesh('B', box(0.1, 0.1, 0.1), m, { position: [0, 0.1, 0], hidden: true });
+    s.mesh('C', box(0.1, 0.1, 0.1), m, { position: [0.1, 0, 0], animate: { scale: (t) => 1 + 0.1 * Math.sin(t * 6.283) } });
+    s.interaction('All', [tap(a), near(a, 0.5)], show(b, { motion: 'pop' }), pose(a, { position: [0, 0, 0.2] }), repeat(2, spin(a), emphasize(b)), faceViewer(a), play(), sound(tone(0.1, () => 0)), wait(1), hide(b), pose(a));
+    return s; };`);
+  const run = (...more) => spawnSync(process.execPath, [script('build.mjs'), scene, '--width', '300', '--view', '30,20', ...more], { encoding: 'utf8' });
+  const r = run('--after', 'All:2'); assert.equal(r.status, 0, r.stdout + r.stderr); assert.match(r.stdout, /--arkit: passed/); assert.match(r.stdout, /after All:2/); assert.match(r.stdout, /tap A or near 0.5 m A/);
+  const wrong = run('--after', 'None'); assert.equal(wrong.status, 2); assert.match(wrong.stderr, /There are: All/);
 });
