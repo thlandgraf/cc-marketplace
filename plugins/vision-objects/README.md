@@ -83,3 +83,5 @@ The skill checks for them first. If one is missing, it stops and tells you how t
 | Other Linux (x86_64), Windows | [Prebuilt OpenUSD binaries](https://developer.nvidia.com/usd), with their `scripts` folder on the `PATH` |
 
 `pip install usd-core` is not enough: it does not contain these tools. The plugin is developed and tested on macOS.
+
+[![Security: A — Skills Directory](https://www.skillsdirectory.com/api/skills/thlandgraf-vision-object/badge)](https://www.skillsdirectory.com/skills/thlandgraf-vision-object)
